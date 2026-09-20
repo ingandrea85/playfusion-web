@@ -103,6 +103,21 @@ test('test_buildFixtures_stalePinFallsBackToCategoryFields', () => {
   assertNoTeamTwicePerSlot(m);
 });
 
+test('test_buildFixtures_pinnedAndRotatingGroupsNeverDoubleBookAField', () => {
+  // Girone A pinned to Campo 1; Gironi B & C unpinned rotate over [Campo 1, Campo 2]. The pinned
+  // placement and the rotation must share ONE grid — Campo 1 hosts one match per (day, time).
+  const m = buildFixtures('evt-1', '2026-08-29', '2026-09-03', '09:00', [
+    cat('U10', [
+      { label: 'Girone A', teams: ['A', 'B', 'C'], field: 'Campo 1' },
+      { label: 'Girone B', teams: ['D', 'E', 'F'] },
+      { label: 'Girone C', teams: ['G', 'H', 'I'] },
+    ], { fields: ['Campo 1', 'Campo 2'] }),
+  ]);
+  expect(m.filter((x) => x.groupLabel === 'Girone A').every((x) => x.field === 'Campo 1')).toBe(true);
+  assertNoFieldDoubleBooked(m); // the regression this fix targets
+  assertNoTeamTwicePerSlot(m);
+});
+
 test('test_buildFixtures_isDeterministicWithSmIds', () => {
   const m = buildFixtures('evt-1', '2026-08-29', '2026-08-29', '09:00', [cat('U10', [{ label: 'Girone A', teams: ['A', 'B'] }])]);
   expect(m).toHaveLength(1);

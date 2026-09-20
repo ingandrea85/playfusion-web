@@ -46,60 +46,59 @@ function addMinutes(hhmm: string, mins: number): string {
 }
 
 interface Placement { fields: string[]; slotMinutes: number }
-interface Slot { teams: Set<string>; count: number }
 
 /** Deterministic "plausible" fixture generator (S22 per-category placement). For each
  *  category's resolved groups (the gironi composition — S8), build each group's round-robin
  *  (doubled for HOME_AWAY), tagging every match with that category's own fields + slot length.
  *
- *  Placement is greedy first-fit over (time-slot → day → field), keeping one cursor space per
- *  (fields + slot-length) signature: categories sharing the same fields+timing share the grid,
- *  categories with distinct fields lay out on their own fields.
+ *  Placement is greedy first-fit over (time-slot → day → field). Occupancy is tracked GLOBALLY by
+ *  physical (field, day, start-time) and by (team, day, start-time) — NOT per fields-signature — so
+ *  a pinned group (fields = [X]) and a rotating group (fields = [X, Y]) sharing field X are placed
+ *  on the SAME grid and can never double-book X at the same time.
  *
- *  HARD constraint: a team plays at most ONE match per (day, time) — a team can't be on two
- *  fields at once. Within a (day, slot) the field positions must hold disjoint teams; a match
- *  whose team is already busy in a slot is pushed to the next free, conflict-free (slot, day).
- *  Scanning slot-major (then day) spreads matches across the event's days at the earliest time
- *  first; slots grow as needed, so nothing overflows the day range. Deterministic (no random);
- *  ids `sm-${n}` in category → group → pair order. */
-const placeKey = (p: Placement): string => `${p.fields.join('|')}@${p.slotMinutes}`;
-
+ *  HARD constraints: a team plays at most ONE match per (day, start-time), and a field hosts at
+ *  most ONE match per (day, start-time). A match whose team or whose every candidate field is busy
+ *  at (day, time) is pushed to the next free, conflict-free (slot, day). Scanning slot-major (then
+ *  day) spreads matches across the event's days at the earliest time first; slots grow as needed,
+ *  so nothing overflows the day range. Deterministic (no random); ids `sm-${n}` in category → group
+ *  → pair order. (Known limit: matches of DIFFERENT slot lengths sharing a field are compared by
+ *  start-time only, not by interval overlap.) */
 /** A match to place: teams + its category's placement (fields + slot length), plus an optional phase
  *  (group fixtures leave it absent; festival matches set 'FESTIVAL'). */
 interface RawMatch { categoryId: string; groupLabel: string; home: string; away: string; place: Placement; phase?: MatchPhase }
 
-/** Greedy first-fit placement over (time-slot → day → field), one team at most per (day, time).
- *  Shared by the round-robin (buildFixtures) and festival (buildFestivalFixtures) paths; `phase` is
- *  carried through to the emitted match. Deterministic; ids `sm-${n}` in input order. */
+/** Greedy first-fit placement over (time-slot → day → field), one team AND one field at most per
+ *  (day, start-time), tracked globally across all categories/groups. Shared by the round-robin
+ *  (buildFixtures) and festival (buildFestivalFixtures) paths; `phase` is carried through to the
+ *  emitted match. Deterministic; ids `sm-${n}` in input order. */
 export function placeMatches(
   raw: RawMatch[], startDate: string, endDate: string, dailyStart: string, eventId: string,
 ): ScheduledMatch[] {
   const days = dateRange(startDate, endDate);
   const D = days.length;
-  // slots[`${signature}#${day}:${slot}`] = which teams + how many fields are already used there.
-  const slots = new Map<string, Slot>();
+  const teamBusy = new Set<string>();  // `${day}:${time}#${team}` — a team can't be on two fields at once
+  const fieldBusy = new Set<string>(); // `${day}:${time}#${field}` — a field hosts one match per (day, time)
   return raw.map((r, idx) => {
-    const F = r.place.fields.length;
-    let day = 0, slot = 0, field = 0;
+    let day = 0, time = dailyStart, field = r.place.fields[0]!;
     // First conflict-free position: slot-major (spread across days at the earliest time first).
     for (let s = 0; ; s++) {
+      const t = addMinutes(dailyStart, s * r.place.slotMinutes);
       let done = false;
       for (let d = 0; d < D; d++) {
-        const key = `${placeKey(r.place)}#${d}:${s}`;
-        const cell = slots.get(key) ?? { teams: new Set<string>(), count: 0 };
-        if (cell.count < F && !cell.teams.has(r.home) && !cell.teams.has(r.away)) {
-          field = cell.count; day = d; slot = s;
-          cell.count++; cell.teams.add(r.home); cell.teams.add(r.away);
-          slots.set(key, cell);
-          done = true; break;
-        }
+        if (teamBusy.has(`${d}:${t}#${r.home}`) || teamBusy.has(`${d}:${t}#${r.away}`)) continue;
+        // First of this category's fields that is free at (day, time) — deterministic, lowest index.
+        const free = r.place.fields.find((f) => !fieldBusy.has(`${d}:${t}#${f}`));
+        if (free === undefined) continue;
+        day = d; time = t; field = free;
+        teamBusy.add(`${d}:${t}#${r.home}`); teamBusy.add(`${d}:${t}#${r.away}`);
+        fieldBusy.add(`${d}:${t}#${free}`);
+        done = true; break;
       }
       if (done) break;
     }
     return {
       id: `sm-${idx + 1}`, sportEventId: eventId, categoryId: r.categoryId, groupLabel: r.groupLabel,
-      day: days[day]!, time: addMinutes(dailyStart, slot * r.place.slotMinutes),
-      field: r.place.fields[field]!, home: r.home, away: r.away,
+      day: days[day]!, time, field, home: r.home, away: r.away,
       ...(r.phase ? { phase: r.phase } : {}),
     };
   });
