@@ -75,18 +75,46 @@ test('test_buildFixtures_perCategoryOwnFields', () => {
 });
 
 test('test_buildFixtures_pinnedGroupPlaysAllMatchesOnItsField_serialized', () => {
-  // Girone A pinned to "Campo 2"; Girone B unpinned → the category's fields (["Campo 1"]).
-  const m = buildFixtures('evt-1', '2026-08-29', '2026-08-30', '09:00', [
+  // Both gironi pinned to a real (configured) field → each plays serialized on its own field.
+  const m = buildFixtures('evt-1', '2026-08-29', '2026-08-31', '09:00', [
     cat('U10', [
       { label: 'Girone A', teams: ['A', 'B', 'C'], field: 'Campo 2' },
-      { label: 'Girone B', teams: ['D', 'E', 'F'] },
-    ], { fields: ['Campo 1'] }),
+      { label: 'Girone B', teams: ['D', 'E', 'F'], field: 'Campo 1' },
+    ], { fields: ['Campo 1', 'Campo 2'] }),
   ]);
   const a = m.filter((x) => x.groupLabel === 'Girone A');
   const b = m.filter((x) => x.groupLabel === 'Girone B');
   expect(a.every((x) => x.field === 'Campo 2')).toBe(true);   // all of A on its pinned field
-  expect(b.every((x) => x.field === 'Campo 1')).toBe(true);   // B stays on the category field
+  expect(b.every((x) => x.field === 'Campo 1')).toBe(true);   // all of B on its pinned field
   expect(new Set(a.map((x) => `${x.day} ${x.time}`)).size).toBe(a.length); // serialized (distinct times) on one field
+  assertNoTeamTwicePerSlot(m);
+  assertNoFieldDoubleBooked(m);
+});
+
+test('test_buildFixtures_stalePinFallsBackToCategoryFields', () => {
+  // A pin that is NOT among the category's configured fields (a leftover default like "Campo A",
+  // or a field later removed/renamed) must NOT emit matches on that phantom field — it falls back
+  // to the category fields (rotation). This is the safety net for the "default fields" bug.
+  const m = buildFixtures('evt-1', '2026-08-29', '2026-08-31', '09:00', [
+    cat('U10', [{ label: 'Girone A', teams: ['A', 'B', 'C'], field: 'Campo Fantasma' }], { fields: ['Campo 1'] }),
+  ]);
+  expect(m.every((x) => x.field === 'Campo 1')).toBe(true);
+  expect(m.some((x) => x.field === 'Campo Fantasma')).toBe(false);
+  assertNoTeamTwicePerSlot(m);
+});
+
+test('test_buildFixtures_pinnedAndRotatingGroupsNeverDoubleBookAField', () => {
+  // Girone A pinned to Campo 1; Gironi B & C unpinned rotate over [Campo 1, Campo 2]. The pinned
+  // placement and the rotation must share ONE grid — Campo 1 hosts one match per (day, time).
+  const m = buildFixtures('evt-1', '2026-08-29', '2026-09-03', '09:00', [
+    cat('U10', [
+      { label: 'Girone A', teams: ['A', 'B', 'C'], field: 'Campo 1' },
+      { label: 'Girone B', teams: ['D', 'E', 'F'] },
+      { label: 'Girone C', teams: ['G', 'H', 'I'] },
+    ], { fields: ['Campo 1', 'Campo 2'] }),
+  ]);
+  expect(m.filter((x) => x.groupLabel === 'Girone A').every((x) => x.field === 'Campo 1')).toBe(true);
+  assertNoFieldDoubleBooked(m); // the regression this fix targets
   assertNoTeamTwicePerSlot(m);
 });
 

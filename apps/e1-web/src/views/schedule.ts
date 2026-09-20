@@ -1,5 +1,7 @@
 import { esc, renderCalendar, renderTabs, categoryKeys, renderStepper, wireSteppers, readStepper, displayStatus, matchStatusBadge, calendarGironeTabs, filterCalendarMatches, finalsPhaseTabs, FINALS_TAB, renderBracket, renderShareLink, wireShareLinks, withPending } from '@playfusion/app-shell'
-import type { CategorySchedule, CustomFinalsFormat, EventDetail, FinalsType, ScheduleConfig, ScheduleView, ScheduledMatchView } from '@playfusion/rest-client'
+import type { CategorySchedule, CustomFinalsFormat, EventDetail, FinalsType, GironiMap, Group, ScheduleConfig, ScheduleView, ScheduledMatchView } from '@playfusion/rest-client'
+import { setGroupField } from './gironi.js'
+import { toast } from '../toast.js'
 import { previewDraws, formatExplainer, type FormulaInput } from '@playfusion/finals-format'
 
 const FINALS_TYPE_LABEL: Record<FinalsType, string> = {
@@ -21,6 +23,7 @@ export interface ScheduleData {
   matches: ScheduledMatchView[]
   finalsFormats: CustomFinalsFormat[] // SP1: custom formats offered alongside the built-ins
   teamsByCat: Record<string, number> // SP-B1: confirmed team/player count per category (for the formula preview)
+  gironi: GironiMap // composed groups per category (o3) — drives the per-girone field assignment
 }
 
 const STATUS_LABEL: Record<ScheduleView['status'], string> = {
@@ -54,12 +57,39 @@ function renderFormula(cc: CategorySchedule, bracket: boolean, count: number, gr
   return `<div class="pf-formula"><div class="pf-formula__cap pf-mono">Formula</div>${explain}${preview}</div>`
 }
 
+/** Per-girone field assignment, rendered under the "Campi" input so the options are ALWAYS the
+ *  fields just defined here (never the phantom schedule default). `entries` groups the composed
+ *  gironi by category; in per-category cards it's one category, in the "same for all" card it's
+ *  every category. Options come from `fields` (the card's typed fields); a stored `Group.field`
+ *  no longer in `fields` shows as "Auto" (the generator falls back to rotation anyway). */
+function groupFieldContent(entries: { cat: string; groups: Group[] }[], fields: string[], dis: string): string {
+  const anyGroups = entries.some((e) => e.groups.length)
+  if (!anyGroups) return `<p class="pf-muted" style="margin:0;font-size:13px">Componi i gironi nel tab <b>Gironi</b> per assegnare a ciascuno un campo.</p>`
+  if (!fields.length) return `<p class="pf-muted" style="margin:0;font-size:13px">Scrivi prima i <b>campi</b> qui sopra per poterli assegnare ai gironi.</p>`
+  const opts = (g: Group) => `<option value=""${g.field && fields.includes(g.field) ? '' : ' selected'}>Auto (rotazione campi)</option>${fields.map((f) => `<option value="${esc(f)}"${g.field === f ? ' selected' : ''}>${esc(f)}</option>`).join('')}`
+  const rows = entries.flatMap((e) => e.groups.map((g) =>
+    `<div class="pf-field" style="margin:0;width:180px;max-width:100%"><label>${entries.length > 1 ? esc(e.cat) + ' · ' : ''}${esc(g.label)}</label>
+      <select class="js-sched-groupfield" data-cat="${esc(e.cat)}" data-label="${esc(g.label)}" ${dis}>${opts(g)}</select></div>`)).join('')
+  return `<label style="font-weight:700;font-size:13px;color:var(--color-text-soft);display:block;margin-bottom:6px">Campo per girone</label>
+    <div class="pf-row" style="justify-content:flex-start;gap:var(--space-sm);align-items:flex-end">${rows}</div>`
+}
+
+/** Group entries for a card: one category when `cat` is set, else every category (the shared card). */
+function gfEntriesFor(cat: string | undefined, categorie: string[], gironi: GironiMap): { cat: string; groups: Group[] }[] {
+  const cats = cat ? [cat] : categorie
+  return cats.map((c) => ({ cat: c, groups: gironi[c]?.groups ?? [] }))
+}
+
 /** One playing-config card (fields + match params + legs). `cat` present → per-category card
  *  tagged with data-cat; absent → the shared "same for all" card. Epic #143 (S4): a `bracket`
  *  (solo tabellone) event hides the group-only inputs — Andata/ritorno + the finals-format row
  *  (its bracket is auto-seeded from the participants, not from gironi). SP-B1: appends the live formula. */
-function playCard(cc: CategorySchedule, locked: boolean, formats: CustomFinalsFormat[], cat: string | undefined, bracket: boolean, count: number, groups: number, festival = false): string {
+function playCard(cc: CategorySchedule, locked: boolean, formats: CustomFinalsFormat[], cat: string | undefined, bracket: boolean, count: number, groups: number, festival = false, gironi: GironiMap = {}, categorie: string[] = []): string {
   const dis = locked ? 'disabled' : ''
+  // Per-girone field assignment (only group-based formats have gironi).
+  const gfWrap = (!festival && !bracket)
+    ? `<div class="js-gf-wrap" style="margin:0 0 var(--space-md)">${groupFieldContent(gfEntriesFor(cat, categorie, gironi), cc.fields, dis)}</div>`
+    : ''
   const legsField = (bracket || festival) ? '' : `<div class="pf-field" style="margin-bottom:0"><label>Andata/ritorno</label><select class="cfg-legs" ${dis}>
         <option value="SINGLE" ${cc.legs === 'SINGLE' ? 'selected' : ''}>Solo andata</option>
         <option value="HOME_AWAY" ${cc.legs === 'HOME_AWAY' ? 'selected' : ''}>Andata e ritorno</option>
@@ -86,6 +116,7 @@ function playCard(cc: CategorySchedule, locked: boolean, formats: CustomFinalsFo
     ${cat ? `<h3 class="pf-h4" style="margin-top:0">${esc(cat)}</h3>` : ''}
     <div class="pf-field"><label>Campi (separati da virgola)</label>
       <input class="cfg-fields" value="${esc(cc.fields.join(', '))}" placeholder="es. Campo A, Campo B" ${dis} /></div>
+    ${gfWrap}
     <div class="pf-row" style="justify-content:flex-start;gap:var(--space-md)">
       <div class="pf-field" style="margin-bottom:0"><label>N. tempi</label><input class="cfg-periods" type="number" min="1" value="${cc.periods}" ${dis} /></div>
       <div class="pf-field" style="margin-bottom:0"><label>Durata (min)</label><input class="cfg-periodMinutes" type="number" min="1" value="${cc.periodMinutes}" ${dis} /></div>
@@ -101,10 +132,10 @@ function playCard(cc: CategorySchedule, locked: boolean, formats: CustomFinalsFo
 /** A representative team count for the shared "same for all" card = the busiest category. */
 const repCount = (teamsByCat: Record<string, number>): number => Math.max(0, ...Object.values(teamsByCat))
 
-function renderConfigBody(mode: 'all' | 'per', config: ScheduleConfig, categorie: string[], locked: boolean, formats: CustomFinalsFormat[], bracket: boolean, teamsByCat: Record<string, number>, festival = false): string {
+function renderConfigBody(mode: 'all' | 'per', config: ScheduleConfig, categorie: string[], locked: boolean, formats: CustomFinalsFormat[], bracket: boolean, teamsByCat: Record<string, number>, festival = false, gironi: GironiMap = {}): string {
   const groups = config.groupsCount || 1
-  if (mode === 'all') return playCard(defaultCat(config), locked, formats, undefined, bracket, repCount(teamsByCat), groups, festival)
-  return categorie.map((c) => playCard(config.byCategory?.[c] ?? defaultCat(config), locked, formats, c, bracket, teamsByCat[c] ?? 0, groups, festival)).join('')
+  if (mode === 'all') return playCard(defaultCat(config), locked, formats, undefined, bracket, repCount(teamsByCat), groups, festival, gironi, categorie)
+  return categorie.map((c) => playCard(config.byCategory?.[c] ?? defaultCat(config), locked, formats, c, bracket, teamsByCat[c] ?? 0, groups, festival, gironi, categorie)).join('')
 }
 
 function globalCard(config: ScheduleConfig, locked: boolean, bracket: boolean, festival = false): string {
@@ -125,14 +156,14 @@ function globalCard(config: ScheduleConfig, locked: boolean, bracket: boolean, f
     <p class="pf-muted" style="margin:var(--space-sm) 0 0">${hint}</p></div>`
 }
 
-function configSection(config: ScheduleConfig, categorie: string[], status: ScheduleView['status'], formats: CustomFinalsFormat[], bracket: boolean, teamsByCat: Record<string, number>, festival = false): string {
+function configSection(config: ScheduleConfig, categorie: string[], status: ScheduleView['status'], formats: CustomFinalsFormat[], bracket: boolean, teamsByCat: Record<string, number>, festival = false, gironi: GironiMap = {}): string {
   const locked = isLocked(status)
   const mode = config.byCategory ? 'per' : 'all'
   return `${globalCard(config, locked, bracket, festival)}
     <div class="pf-card">
       <h2 class="pf-h3">Config di gioco</h2>
       <label class="pf-switch"><input type="checkbox" id="sameForAll" ${mode === 'all' ? 'checked' : ''} ${locked ? 'disabled' : ''} /> Stessa config di gioco per tutte le categorie</label>
-      <div id="cfgbody" style="margin-top:var(--space-md)">${renderConfigBody(mode, config, categorie, locked, formats, bracket, teamsByCat, festival)}</div>
+      <div id="cfgbody" style="margin-top:var(--space-md)">${renderConfigBody(mode, config, categorie, locked, formats, bracket, teamsByCat, festival, gironi)}</div>
       ${locked
         ? '<p class="pf-muted" style="margin-top:var(--space-md)">Calendario approvato: configurazione bloccata.</p>'
         : '<button class="pf-btn pf-btn--primary" id="generate" style="margin-top:var(--space-md)">Genera calendario</button>'}
@@ -188,20 +219,21 @@ export function renderSchedule(data: ScheduleData): string {
   const calendar = schedule.status === 'NONE' ? '' : calendarCard(matches, categoryKeys(matches)[0] ?? '', 'ALL')
   const directors = schedule.status === 'NONE' ? '' : directorCard(event, matches)
   return workspaceShell(event, 'schedule',
-    `<div id="err"></div>${configSection(schedule.config, event.categorie, schedule.status, data.finalsFormats, bracket, data.teamsByCat, festival)}${actionsCard(schedule.status)}${calendar}${directors}`)
+    `<div id="err"></div>${configSection(schedule.config, event.categorie, schedule.status, data.finalsFormats, bracket, data.teamsByCat, festival, data.gironi)}${actionsCard(schedule.status)}${calendar}${directors}`)
 }
 
 export const scheduleScreen: Screen<ScheduleData> = {
   load: async (ctx, p) => {
-    const [event, schedule, matches, finalsFormats, confirmed] = await Promise.all([
+    const [event, schedule, matches, finalsFormats, confirmed, gironi] = await Promise.all([
       ctx.client.o3.getEvent(p.id), ctx.client.o7.getSchedule(p.id), ctx.client.o7.getMatches(p.id),
       ctx.client.o7.listFinalsFormats().catch(() => [] as CustomFinalsFormat[]),
       ctx.client.o5.listRegistrations(p.id, 'Confirmed').catch(() => []),
+      ctx.client.o3.getGironi(p.id).catch(() => ({} as GironiMap)),
     ])
     // SP-B1: confirmed team/player count per category — drives the formula preview's numbers.
     const teamsByCat: Record<string, number> = {}
     for (const c of event.categorie) teamsByCat[c] = confirmed.filter((r) => r.categoria === c).length
-    return { event, schedule, matches, finalsFormats, teamsByCat }
+    return { event, schedule, matches, finalsFormats, teamsByCat, gironi }
   },
   render: renderSchedule,
   mount(root, ctx: ViewCtx, data) {
@@ -244,7 +276,29 @@ export const scheduleScreen: Screen<ScheduleData> = {
         card.addEventListener('change', redraw)
       })
     }
-    sameForAll?.addEventListener('change', () => { cfgbody.innerHTML = renderConfigBody(mode(), data.schedule.config, categorie, false, data.finalsFormats, bracket, data.teamsByCat, festival); wireFormula() })
+    // Per-girone field assignment: persist a pin to o3 on change, and refresh the options live
+    // when the card's fields change — so the options are always the fields defined right above.
+    const wireGroupFields = () => {
+      cfgbody.querySelectorAll<HTMLElement>('.js-playcard').forEach((card) => {
+        const cat = card.getAttribute('data-cat') || undefined
+        const wrap = card.querySelector<HTMLElement>('.js-gf-wrap')
+        const fieldsInput = card.querySelector<HTMLInputElement>('.cfg-fields')
+        if (!wrap) return
+        const bindSelects = () => wrap.querySelectorAll<HTMLSelectElement>('.js-sched-groupfield').forEach((sel) =>
+          sel.addEventListener('change', async () => {
+            const c = sel.dataset.cat!, label = sel.dataset.label!
+            const cg = data.gironi[c]; if (!cg) return
+            try { data.gironi[c] = await ctx.client.o3.saveGironi(id, c, setGroupField(cg.groups, label, sel.value), cg.locked); toast('Campo assegnato', 'success') }
+            catch { err.innerHTML = inlineError('Assegnazione campo non riuscita. Riprova.') }
+          }))
+        fieldsInput?.addEventListener('change', () => {
+          wrap.innerHTML = groupFieldContent(gfEntriesFor(cat, categorie, data.gironi), textToFields(fieldsInput.value), '')
+          bindSelects()
+        })
+        bindSelects()
+      })
+    }
+    sameForAll?.addEventListener('change', () => { cfgbody.innerHTML = renderConfigBody(mode(), data.schedule.config, categorie, false, data.finalsFormats, bracket, data.teamsByCat, festival, data.gironi); wireFormula(); wireGroupFields() })
 
     const readCard = (el: Element): CategorySchedule => {
       const val = (s: string) => el.querySelector<HTMLInputElement>(s)?.value ?? ''
@@ -310,6 +364,7 @@ export const scheduleScreen: Screen<ScheduleData> = {
       catch { err.innerHTML = inlineError('Generazione non riuscita. Riprova.') }
     })
     wireFormula()
+    wireGroupFields()
     wireStatus()
 
     function wireStatus() {
