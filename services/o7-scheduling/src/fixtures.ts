@@ -114,8 +114,11 @@ export function buildFixtures(
     const catFields = cat.fields.length ? cat.fields : ['Campo 1'];
     for (const group of cat.groups) {
       // Field per group: a pinned group plays ALL its matches on its one field (serialized); an
-      // unpinned group keeps sharing the category's fields (today's rotation).
-      const place: Placement = { fields: group.field ? [group.field] : catFields, slotMinutes };
+      // unpinned group keeps sharing the category's fields (today's rotation). The pin is honoured
+      // ONLY when it names one of the category's configured fields — a stale pin (a leftover default
+      // like "Campo A", or a field later removed/renamed) falls back to rotation, never a phantom field.
+      const pinnedField = group.field && catFields.includes(group.field) ? group.field : undefined;
+      const place: Placement = { fields: pinnedField ? [pinnedField] : catFields, slotMinutes };
       for (const [home, away] of pairs(group.teams)) {
         raw.push({ categoryId: cat.id, groupLabel: group.label, home, away, place, ...(phase ? { phase } : {}) });
         if (cat.legs === 'HOME_AWAY') raw.push({ categoryId: cat.id, groupLabel: group.label, home: away, away: home, place, ...(phase ? { phase } : {}) });

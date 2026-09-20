@@ -5,11 +5,11 @@ import { renderGironi, renderGironiContent, moveTeamAcrossGroups, setGroupField,
 
 describe('field per group (slice A)', () => {
   const groups = [{ label: 'Girone A', teams: ['A', 'B'], field: 'Campo 2' }, { label: 'Girone B', teams: ['C', 'D'] }]
-  it('renders a Campo select per group with the pinned field selected', () => {
-    const html = renderGironiContent({ groups, locked: false }, ['Campo 1', 'Campo 2'])
-    expect(html).toContain('js-group-field')
-    expect(html).toContain('Auto (rotazione campi)')
-    expect(html).toContain('<option value="Campo 2" selected>Campo 2</option>')
+  it('shows the pinned field read-only (assignment moved to the Calendario tab)', () => {
+    const html = renderGironiContent({ groups, locked: false })
+    expect(html).not.toContain('js-group-field')       // no editable selector here anymore
+    expect(html).toContain('Campo: Campo 2')           // read-only display for the pinned group
+    expect(html).toContain('nel tab <b>Calendario</b>') // hint points to where you assign it
   })
   it('setGroupField pins and clears a field', () => {
     expect(setGroupField(groups, 'Girone B', 'Campo 1').find((g) => g.label === 'Girone B')!.field).toBe('Campo 1')

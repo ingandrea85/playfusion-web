@@ -3,7 +3,7 @@ import type { CategoryGironi, EventDetail, GironiMap, Group } from '@playfusion/
 import { inlineError, type Screen, type ViewCtx } from '../view.js'
 import { workspaceShell } from './workspace.js'
 
-export interface GironiData { event: EventDetail; gironi: GironiMap; fieldsByCat: Record<string, string[]> }
+export interface GironiData { event: EventDetail; gironi: GironiMap }
 
 /** Pure move: return a new group set with `team` removed from wherever it is and appended to
  *  the group labelled `toLabel`. Preserves each group's pinned `field`. */
@@ -31,7 +31,7 @@ function catTabs(categorie: string[], sel: string): string {
 
 /** Content for the selected category: toolbar (groups count + draw + lock) and either the
  *  group columns with per-team move selects or a prompt to draw. */
-export function renderGironiContent(cg: CategoryGironi | undefined, fields: string[] = []): string {
+export function renderGironiContent(cg: CategoryGironi | undefined): string {
   const locked = cg?.locked ?? false
   const count = cg?.groups.length || 2
   const dis = locked ? 'disabled' : ''
@@ -40,7 +40,8 @@ export function renderGironiContent(cg: CategoryGironi | undefined, fields: stri
       <input id="groupsCount" type="number" min="1" value="${count}" ${dis} /></div>
     <button class="pf-btn pf-btn--primary" id="draw" ${dis}>Sorteggia gironi</button>
     <label class="pf-switch"><input type="checkbox" id="lock" ${locked ? 'checked' : ''} /> Blocca gironi</label>
-  </div></div>`
+  </div>
+  <p class="pf-muted" style="margin:var(--space-sm) 0 0;font-size:13px">Il <b>campo di gioco</b> di ogni girone si assegna nel tab <b>Calendario</b>, dove definisci i campi.</p></div>`
 
   if (!hasTeams(cg)) {
     return toolbar + `<div class="pf-card pf-muted">Nessun girone: premi "Sorteggia gironi" per comporli dalle squadre confermate, poi sposta le squadre.</div>`
@@ -54,31 +55,24 @@ export function renderGironiContent(cg: CategoryGironi | undefined, fields: stri
             ${labels.map((l) => `<option value="${esc(l)}"${l === g.label ? ' selected' : ''}>${esc(l)}</option>`).join('')}
           </select></li>`).join('')
       : '<li class="pf-muted">Vuoto</li>'
-    // Field per group (slice A): pin all this group's matches to one field (else the category fields).
-    const fieldSel = fields.length ? `<div class="pf-field" style="margin:0 0 var(--space-sm)"><label>Campo</label>
-        <select class="js-group-field" data-label="${esc(g.label)}" ${dis}>
-          <option value=""${g.field ? '' : ' selected'}>Auto (rotazione campi)</option>
-          ${fields.map((f) => `<option value="${esc(f)}"${g.field === f ? ' selected' : ''}>${esc(f)}</option>`).join('')}
-        </select></div>` : ''
-    return `<div class="pf-card"><h3 class="pf-h4" style="margin-top:0">${esc(g.label)}</h3>${fieldSel}<ul style="list-style:none;margin:0;padding:0">${rows}</ul></div>`
+    // Read-only reminder of the field this group is pinned to (assigned in the Calendario tab).
+    const fieldTag = g.field ? `<div class="pf-mono" style="margin:0 0 var(--space-sm);font-size:12px;color:var(--color-text-muted)">Campo: ${esc(g.field)}</div>` : ''
+    return `<div class="pf-card"><h3 class="pf-h4" style="margin-top:0">${esc(g.label)}</h3>${fieldTag}<ul style="list-style:none;margin:0;padding:0">${rows}</ul></div>`
   }).join('')
   return toolbar + `<div class="pf-stack">${cols}</div>`
 }
 
 export function renderGironi(data: GironiData, sel = data.event.categorie[0] ?? ''): string {
   const body = data.event.categorie.length
-    ? `<div id="err"></div>${catTabs(data.event.categorie, sel)}<div id="content">${renderGironiContent(data.gironi[sel], data.fieldsByCat?.[sel] ?? [])}</div>`
+    ? `<div id="err"></div>${catTabs(data.event.categorie, sel)}<div id="content">${renderGironiContent(data.gironi[sel])}</div>`
     : `<div class="pf-card pf-muted">Aggiungi categorie all'evento per comporre i gironi.</div>`
   return workspaceShell(data.event, 'gironi', body)
 }
 
 export const gironiScreen: Screen<GironiData> = {
   load: async (ctx, p) => {
-    const [event, gironi, schedule] = await Promise.all([ctx.client.o3.getEvent(p.id), ctx.client.o3.getGironi(p.id), ctx.client.o7.getSchedule(p.id).catch(() => null)])
-    const cfg = schedule?.config
-    const fieldsByCat: Record<string, string[]> = {}
-    for (const c of event.categorie) fieldsByCat[c] = cfg?.byCategory?.[c]?.fields ?? cfg?.fields ?? []
-    return { event, gironi, fieldsByCat }
+    const [event, gironi] = await Promise.all([ctx.client.o3.getEvent(p.id), ctx.client.o3.getGironi(p.id)])
+    return { event, gironi }
   },
   render: (data) => renderGironi(data),
   mount(root, ctx: ViewCtx, data) {
@@ -94,7 +88,7 @@ export const gironiScreen: Screen<GironiData> = {
       b.addEventListener('click', () => { sel = b.dataset.key!; root.querySelector('#cattabs')!.innerHTML = renderTabs(data.event.categorie.map((c) => ({ key: c, label: c })), sel); wireTabs(); draw() }))
 
     function draw() {
-      content.innerHTML = renderGironiContent(gironi[sel], data.fieldsByCat?.[sel] ?? [])
+      content.innerHTML = renderGironiContent(gironi[sel])
       const locked = gironi[sel]?.locked ?? false
 
       const drawBtn = content.querySelector<HTMLButtonElement>('#draw')
@@ -121,12 +115,6 @@ export const gironiScreen: Screen<GironiData> = {
           catch { fail('Spostamento non riuscito. Riprova.') }
         }))
 
-      if (!locked) content.querySelectorAll<HTMLSelectElement>('.js-group-field').forEach((selEl) =>
-        selEl.addEventListener('change', async () => {
-          const groups = setGroupField(gironi[sel]?.groups ?? [], selEl.dataset.label!, selEl.value)
-          try { gironi[sel] = await ctx.client.o3.saveGironi(id, sel, groups, gironi[sel]?.locked ?? false); draw() }
-          catch { fail('Salvataggio campo non riuscito. Riprova.') }
-        }))
     }
     wireTabs()
     draw()

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest'
-import type { EventDetail, ScheduleView, ScheduledMatchView } from '@playfusion/rest-client'
+import type { EventDetail, GironiMap, ScheduleView, ScheduledMatchView } from '@playfusion/rest-client'
 import { renderSchedule, scheduleScreen, type ScheduleData } from '../src/views/schedule'
 
 const event: EventDetail = {
@@ -9,8 +9,40 @@ const event: EventDetail = {
 }
 const cfg: ScheduleView['config'] = { fields: ['Campo A', 'Campo B'], periods: 2, periodMinutes: 20, breakMinutes: 10, dailyStart: '09:00', groupsCount: 1, legs: 'SINGLE' }
 const match: ScheduledMatchView = { id: 'sm-1', sportEventId: 'e1', categoryId: 'U10', groupLabel: 'Girone A', day: '2026-08-29', time: '09:00', field: 'Campo A', home: 'A', away: 'B' }
-const data = (status: ScheduleView['status'], matches: ScheduledMatchView[] = [], config = cfg): ScheduleData =>
-  ({ event, schedule: { sportEventId: 'e1', organizationId: 'org', status, config }, matches, finalsFormats: [], teamsByCat: { U10: 8, U12: 6 } })
+const data = (status: ScheduleView['status'], matches: ScheduledMatchView[] = [], config = cfg, gironi: GironiMap = {}): ScheduleData =>
+  ({ event, schedule: { sportEventId: 'e1', organizationId: 'org', status, config }, matches, finalsFormats: [], teamsByCat: { U10: 8, U12: 6 }, gironi })
+
+describe('per-girone field assignment (Calendario)', () => {
+  const gironi: GironiMap = { U10: { groups: [{ label: 'Girone A', teams: ['A', 'B'], field: 'Campo B' }, { label: 'Girone B', teams: ['C', 'D'] }], locked: false } }
+  it('renders a field select per composed girone, options from the card fields, with the pin preselected', () => {
+    const perCat = { ...cfg, byCategory: { U10: { fields: ['Campo A', 'Campo B'], periods: 1, periodMinutes: 10, breakMinutes: 0, legs: 'SINGLE' as const } } }
+    const html = renderSchedule(data('NONE', [], perCat, gironi))
+    expect(html).toContain('Campo per girone')
+    expect(html).toContain('class="js-sched-groupfield" data-cat="U10" data-label="Girone A"')
+    // The options are the fields typed in THIS card — never the phantom schedule default.
+    expect(html).toContain('<option value="Campo B" selected>Campo B</option>')
+    expect(html).toContain('<option value="Campo A">Campo A</option>')
+  })
+  it('prompts to compose gironi when a category has none', () => {
+    const html = renderSchedule(data('NONE', [], cfg, {}))
+    expect(html).toContain('Componi i gironi nel tab')
+  })
+  it('persists a pin to o3.saveGironi on change', async () => {
+    const perCat = { ...cfg, byCategory: { U10: { fields: ['Campo A', 'Campo B'], periods: 1, periodMinutes: 10, breakMinutes: 0, legs: 'SINGLE' as const } } }
+    const o3 = { getGironi: vi.fn(), saveGironi: vi.fn().mockImplementation((_i, _c, groups, locked) => Promise.resolve({ groups, locked })) }
+    const o5 = { listRegistrations: vi.fn().mockResolvedValue([]) }
+    const ctx = { client: { o3, o5 } as any, orgId: 'o', e3BaseUrl: '', navigate: () => {}, refresh: () => {} }
+    const d = data('NONE', [], perCat, gironi)
+    const root = document.createElement('div'); root.innerHTML = renderSchedule(d)
+    scheduleScreen.mount!(root, ctx as any, d)
+    const sel = root.querySelector<HTMLSelectElement>('.js-sched-groupfield[data-label="Girone B"]')!
+    sel.value = 'Campo A'; sel.dispatchEvent(new Event('change'))
+    await vi.waitFor(() => expect(o3.saveGironi).toHaveBeenCalled())
+    const [, categoria, groups] = o3.saveGironi.mock.calls[0]
+    expect(categoria).toBe('U10')
+    expect(groups.find((g: any) => g.label === 'Girone B').field).toBe('Campo A')
+  })
+})
 
 describe('schedule render', () => {
   it('shows the facility + play config and the Calendario tab, no calendar/actions when NONE', () => {
