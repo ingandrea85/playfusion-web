@@ -117,7 +117,7 @@ export function renderCreateEvent(categorie: string[] = [], sports: SportProfile
         </div>
         <div class="pf-row" style="align-items:flex-end">
           <div class="pf-field" style="flex:1"><label for="ce-from">Inizio</label><input id="ce-from" type="date" name="from" required /></div>
-          <div class="pf-field" style="width:120px"><label for="ce-startTime">Ora</label><input id="ce-startTime" type="time" name="startTime" /></div>
+          <div class="pf-field" style="width:120px;max-width:100%"><label for="ce-startTime">Ora</label><input id="ce-startTime" type="time" name="startTime" /></div>
         </div>
         <div class="pf-field"><label for="ce-to">Fine</label><input id="ce-to" type="date" name="to" required /><p class="pf-muted" id="ce-date-err" role="alert" style="color:var(--color-feedback-danger);margin:6px 0 0" hidden></p></div>
         <button class="pf-btn pf-btn--primary pf-btn--lg" type="submit" data-create>Crea evento</button>

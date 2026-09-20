@@ -14,7 +14,7 @@ export function renderFormatsList(data: FinalsFormatsData): string {
   if (data.forbidden) return renderOrgShell('finals-formats', notAuthorizedCard('Formati finali'))
   if (data.locked) return renderOrgShell('finals-formats', lockCard('Formati finali'))
   const rows = data.formats.length
-    ? data.formats.map((f) => `<div class="pf-card pf-row" style="justify-content:space-between">
+    ? data.formats.map((f) => `<div class="pf-card pf-row">
         <div><b>${esc(f.name)}</b> <span class="pf-mono pf-muted">· ${f.seeds} seed · ${f.rounds.length} turni</span></div>
         <span class="pf-row" style="gap:var(--space-sm)">
           <a class="pf-btn pf-btn--ghost" href="#/org/finals-formats/${encodeURIComponent(f.id)}">Modifica</a>
@@ -72,7 +72,7 @@ export function renderFormatEditor(data: FormatEditorData): string {
         <div>
           <div class="pf-card">
             <div class="pf-field"><label>Nome</label><input id="ff-name" value="${esc(m.name)}" placeholder="Es. Semifinali + finale + 3º/4º" /></div>
-            <div class="pf-field" style="width:160px"><label>Numero seed (N)</label><input id="ff-seeds" type="number" min="2" value="${m.seeds}" /></div>
+            <div class="pf-field" style="width:160px;max-width:100%"><label>Numero seed (N)</label><input id="ff-seeds" type="number" min="2" value="${m.seeds}" /></div>
           </div>
           <div id="ff-form"></div>
           <button class="pf-btn" id="ff-add-round" style="margin-top:var(--space-sm)">＋ Aggiungi turno</button>
@@ -116,14 +116,14 @@ export const finalsFormatEditorScreen: Screen<FormatEditorData> = {
     }
     const drawForm = () => {
       form.innerHTML = model.rounds.map((r, ri) => `<div class="pf-card" data-round="${ri}">
-        <div class="pf-row" style="justify-content:space-between">
+        <div class="pf-row">
           <input class="ff-rname pf-input" data-r="${ri}" value="${esc(r.name)}" placeholder="Nome turno (es. Semifinali)" style="font-weight:700;flex:1" />
           <button class="pf-btn pf-btn--ghost" data-delround="${ri}">Rimuovi turno</button>
         </div>
         ${r.matches.map((mm, mi) => `<div class="pf-row" style="gap:var(--space-sm);align-items:center;margin-top:var(--space-sm);flex-wrap:wrap">
-          <input class="ff-slot" data-r="${ri}" data-m="${mi}" value="${esc(mm.slot)}" placeholder="slot" style="width:80px" />
+          <input class="ff-slot" data-r="${ri}" data-m="${mi}" value="${esc(mm.slot)}" placeholder="slot" style="width:80px;max-width:100%" />
           ${refSelect('ff-ref', ri, mi, 'home', mm.home)} <span class="pf-muted">vs</span> ${refSelect('ff-ref', ri, mi, 'away', mm.away)}
-          <input class="ff-pfrom" data-r="${ri}" data-m="${mi}" type="number" min="1" value="${mm.placementFrom ?? ''}" placeholder="pos." style="width:70px" title="Piazzamento (posizione del vincente)" />
+          <input class="ff-pfrom" data-r="${ri}" data-m="${mi}" type="number" min="1" value="${mm.placementFrom ?? ''}" placeholder="pos." style="width:70px;max-width:100%" title="Piazzamento (posizione del vincente)" />
           <button class="pf-btn pf-btn--ghost" data-delmatch="${ri}" data-mi="${mi}" aria-label="Rimuovi partita">✕</button>
         </div>`).join('')}
         <button class="pf-btn pf-btn--ghost" data-addmatch="${ri}" style="margin-top:var(--space-sm)">＋ Partita</button>

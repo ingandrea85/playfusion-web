@@ -20,7 +20,9 @@ export function renderPublicCalendar(event: EventDetail, schedule: ScheduleView,
        <div id="cal-girtabs">${isFestival ? '' : renderTabs(gironeTabs(matches, selCat), 'ALL')}</div>
        <div id="cal-phasetabs"></div>
        <div id="calbody">${renderCalendar(filterMatches(matches, selCat, 'ALL', 'ALL'), catName)}</div>`
-    : `<p class="pf-muted">Il calendario non è ancora stato pubblicato.</p>`
+    : `<div class="pf-empty"><div class="pf-empty__ic" aria-hidden="true">📅</div>
+        <p class="pf-empty__msg">Il calendario non è ancora stato pubblicato.</p>
+        <p class="pf-empty__hint">Torna più avanti: le partite appariranno qui appena l'organizzatore pubblica il calendario.</p></div>`
   return `${renderPublicTopbar()}
     <main id="pf-main" class="pf-container pf-container--narrow">
       <div class="pf-pagehead"><div class="pf-eyebrow">${esc(event.name ?? event.sport)}</div><h1>Calendario</h1></div>

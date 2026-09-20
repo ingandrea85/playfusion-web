@@ -17,7 +17,9 @@ export function renderPublicBracket(event: EventDetail, schedule: ScheduleView, 
   const finals = finalsOnly(matches)
   const selCat = categoryKeys(finals)[0] ?? ''
   const inner = !published
-    ? `<p class="pf-muted">Il tabellone non è ancora stato pubblicato.</p>`
+    ? `<div class="pf-empty"><div class="pf-empty__ic" aria-hidden="true">🏆</div>
+        <p class="pf-empty__msg">Il tabellone non è ancora stato pubblicato.</p>
+        <p class="pf-empty__hint">Sarà disponibile appena inizia la fase finale del torneo.</p></div>`
     : finals.length
       ? `<div id="brk-cattabs">${renderTabs(categoryKeys(finals).map((c) => ({ key: c, label: c })), selCat)}</div>
          <div id="brkbody">${section(finals, ranking, selCat)}</div>`

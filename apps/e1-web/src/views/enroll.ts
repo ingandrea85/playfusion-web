@@ -28,7 +28,7 @@ function renderRoster(d: EnrollData): string {
   const lists = d.event.categorie.map((c) => {
     const teams = byCat(c)
     const items = teams.length
-      ? teams.map((r) => `<li class="pf-row" style="justify-content:space-between">
+      ? teams.map((r) => `<li class="pf-row">
           <span><b>${esc(teamLabel(r))}</b></span>
           <button class="pf-btn pf-btn--ghost" data-remove="${esc(r.registrationId)}">Rimuovi</button></li>`).join('')
       : `<li class="pf-muted">Nessun${indiv ? ' giocatore' : 'a squadra'}.</li>`

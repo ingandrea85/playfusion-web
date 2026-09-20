@@ -120,8 +120,8 @@ export function dashboardBand(data: OverviewData, now: Date = new Date()): { pha
     }))
     const delay = scheduleDelay(data.matches, now)
     const delayCard = dashCard('Ritardo', delay.lateCount
-      ? `<div style="font-size:30px;font-weight:800;color:var(--color-feedback-warning,#c77d16)">~${delay.maxLateMin}′</div><p class="pf-muted">${delay.lateCount} ${delay.lateCount === 1 ? 'partita' : 'partite'} in ritardo sull'orario previsto</p>`
-      : `<div style="font-size:30px;font-weight:800;color:var(--color-feedback-success,#0f9d6b)">✓</div><p class="pf-muted">In orario</p>`)
+      ? `<div style="font-size:30px;font-weight:800;color:var(--color-feedback-warning)">~${delay.maxLateMin}′</div><p class="pf-muted">${delay.lateCount} ${delay.lateCount === 1 ? 'partita' : 'partite'} in ritardo sull'orario previsto</p>`
+      : `<div style="font-size:30px;font-weight:800;color:var(--color-feedback-success)">✓</div><p class="pf-muted">In orario</p>`)
     const upcoming = upcomingMatches(data.matches)
     const upcomingCard = dashCard('Prossime partite', upcoming.length
       ? `<ul class="pf-dashnext">${upcoming.map((m) => `<li><span class="pf-mono">${esc(m.time)}</span> <span class="pf-muted pf-mono">${esc(m.field)}</span> <span>${esc(m.homeResolved ?? m.home)} <span class="pf-muted">vs</span> ${esc(m.awayResolved ?? m.away)}</span></li>`).join('')}</ul>`

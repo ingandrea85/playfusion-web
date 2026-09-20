@@ -28,3 +28,10 @@
 @media (prefers-reduced-motion: reduce) {
   .pf-skeleton::after { animation: none; }
 }
+
+/* P14: friendlier "not yet published" empty state — an icon, the status, and a
+   next-step hint, instead of a single bare muted line. */
+.pf-empty { text-align: center; padding: clamp(24px, 5vw, 40px) var(--space-md); }
+.pf-empty__ic { font-size: 34px; line-height: 1; margin-bottom: var(--space-sm); }
+.pf-empty__msg { font-weight: 700; margin: 0 0 4px; }
+.pf-empty__hint { color: var(--color-text-muted); margin: 0; font-size: 14px; }
