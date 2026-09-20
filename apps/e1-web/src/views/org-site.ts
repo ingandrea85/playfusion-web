@@ -13,7 +13,7 @@ export function sponsorRow(s: Partial<Sponsor> = {}): string {
     <div class="pf-field" style="margin:0;flex:1 1 140px"><label>Nome</label><input class="js-sp-name" value="${esc(s.name ?? '')}" placeholder="Es. Rossi Sport" /></div>
     <div class="pf-field" style="margin:0;flex:1 1 160px"><label>Link (opz.)</label><input class="js-sp-url" value="${esc(s.url ?? '')}" placeholder="https://…" /></div>
     <div class="pf-field" style="margin:0;flex:1 1 160px"><label>Logo URL (opz.)</label><input class="js-sp-logo" value="${esc(s.logoUrl ?? '')}" placeholder="https://…/logo.png" /></div>
-    <div class="pf-field" style="margin:0;width:120px"><label>Ruolo (opz.)</label><input class="js-sp-tier" value="${esc(s.tier ?? '')}" placeholder="Partner" /></div>
+    <div class="pf-field" style="margin:0;width:120px;max-width:100%"><label>Ruolo (opz.)</label><input class="js-sp-tier" value="${esc(s.tier ?? '')}" placeholder="Partner" /></div>
     <button type="button" class="pf-btn pf-btn--ghost js-sp-del" title="Rimuovi" aria-label="Rimuovi sponsor">✕</button>
   </div>`
 }

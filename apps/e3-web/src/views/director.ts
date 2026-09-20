@@ -194,7 +194,7 @@ export function wireDirector(root: ParentNode, o7: O7Api, eventId: string, categ
             <button type="button" class="pf-btn${m.decidedWinner === 'AWAY' ? ' pf-btn--primary' : ''}" id="dir-pass-away">${esc(dAway(m))}</button>
           </div></div>` : ''
       const { close } = openSheet(sheet, `${head}
-        <div class="pf-row pf-mono" style="justify-content:center;font-size:34px;font-weight:700">${esc(m.homeScore ?? 0)} – ${esc(m.awayScore ?? 0)}</div>
+        <div class="pf-row pf-mono" style="justify-content:center;font-size:30px;font-weight:700">${esc(m.homeScore ?? 0)} – ${esc(m.awayScore ?? 0)}</div>
         <p class="pf-muted" style="text-align:center">Gara terminata. Per correzioni contatta l'organizzazione.</p>${decideBlock}
         <div class="pf-row" style="justify-content:center;margin-top:var(--space-md)"><button type="button" class="pf-btn" id="dir-close">Chiudi</button></div>`)
       sheet.querySelector('#dir-close')!.addEventListener('click', close)

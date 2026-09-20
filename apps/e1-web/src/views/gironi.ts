@@ -36,7 +36,7 @@ export function renderGironiContent(cg: CategoryGironi | undefined, fields: stri
   const count = cg?.groups.length || 2
   const dis = locked ? 'disabled' : ''
   const toolbar = `<div class="pf-card"><div class="pf-row" style="justify-content:flex-start;gap:var(--space-md)">
-    <div class="pf-field" style="margin-bottom:0;width:150px"><label>Gironi</label>
+    <div class="pf-field" style="margin-bottom:0;width:150px;max-width:100%"><label>Gironi</label>
       <input id="groupsCount" type="number" min="1" value="${count}" ${dis} /></div>
     <button class="pf-btn pf-btn--primary" id="draw" ${dis}>Sorteggia gironi</button>
     <label class="pf-switch"><input type="checkbox" id="lock" ${locked ? 'checked' : ''} /> Blocca gironi</label>

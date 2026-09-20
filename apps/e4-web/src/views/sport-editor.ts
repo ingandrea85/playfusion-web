@@ -34,9 +34,9 @@ export function renderSportEditor(sport: SportProfile | null): string {
       <div class="pf-field"><label for="sp-label">Etichetta punteggio</label><input id="sp-label" value="${esc(s.scoreLabel)}" placeholder="Es. Set, Reti, Punti" /></div>
       <div class="pf-field"><label><input type="checkbox" id="sp-nodraw"${noDraws ? ' checked' : ''}/> Nessun pareggio</label></div>
       <div class="pf-row" style="gap:var(--space-md)">
-        <div class="pf-field" style="width:120px"><label for="sp-win">Punti vittoria</label><input id="sp-win" type="number" value="${s.points.win}" /></div>
-        <div class="pf-field" style="width:120px"><label for="sp-draw">Punti pareggio</label><input id="sp-draw" type="number" value="${s.points.draw ?? 1}"${noDraws ? ' disabled' : ''} /></div>
-        <div class="pf-field" style="width:120px"><label for="sp-loss">Punti sconfitta</label><input id="sp-loss" type="number" value="${s.points.loss}" /></div>
+        <div class="pf-field" style="width:120px;max-width:100%"><label for="sp-win">Punti vittoria</label><input id="sp-win" type="number" value="${s.points.win}" /></div>
+        <div class="pf-field" style="width:120px;max-width:100%"><label for="sp-draw">Punti pareggio</label><input id="sp-draw" type="number" value="${s.points.draw ?? 1}"${noDraws ? ' disabled' : ''} /></div>
+        <div class="pf-field" style="width:120px;max-width:100%"><label for="sp-loss">Punti sconfitta</label><input id="sp-loss" type="number" value="${s.points.loss}" /></div>
       </div>
       <fieldset class="pf-field" style="border:0;padding:0"><legend style="padding:0;font:inherit">Criteri di spareggio (dopo i punti)</legend><div class="pf-stack" id="sp-tb">${tbRows}</div>
         <p class="pf-muted" style="font-size:13px;margin:6px 0 0">L'ordine è quello dell'elenco; i punti sono sempre il criterio primario.</p></fieldset>
