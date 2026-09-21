@@ -45,6 +45,11 @@ function addMinutes(hhmm: string, mins: number): string {
   return `${String(hh).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 }
 
+function hhmmToMins(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
+}
+
 interface Placement { fields: string[]; slotMinutes: number }
 
 /** Deterministic "plausible" fixture generator (S22 per-category placement). For each
@@ -61,44 +66,53 @@ interface Placement { fields: string[]; slotMinutes: number }
  *  at (day, time) is pushed to the next free, conflict-free (slot, day). Scanning slot-major (then
  *  day) spreads matches across the event's days at the earliest time first; slots grow as needed,
  *  so nothing overflows the day range. Deterministic (no random); ids `sm-${n}` in category → group
- *  → pair order. (Known limit: matches of DIFFERENT slot lengths sharing a field are compared by
- *  start-time only, not by interval overlap.) */
+ *  → pair order. Occupancy is interval-based, so matches of DIFFERENT slot lengths sharing a field
+ *  are checked for real overlap, not just an identical start-time. */
 /** A match to place: teams + its category's placement (fields + slot length), plus an optional phase
  *  (group fixtures leave it absent; festival matches set 'FESTIVAL'). */
 interface RawMatch { categoryId: string; groupLabel: string; home: string; away: string; place: Placement; phase?: MatchPhase }
 
-/** Greedy first-fit placement over (time-slot → day → field), one team AND one field at most per
- *  (day, start-time), tracked globally across all categories/groups. Shared by the round-robin
- *  (buildFixtures) and festival (buildFestivalFixtures) paths; `phase` is carried through to the
- *  emitted match. Deterministic; ids `sm-${n}` in input order. */
+/** Greedy first-fit placement over (time-slot → day → field). Occupancy is tracked as busy
+ *  INTERVALS [start, start+duration) per (day, field) and per (day, team), so a field hosts one
+ *  match at a time and a team plays one match at a time even when categories have DIFFERENT slot
+ *  lengths that overlap on a shared field. Shared by the round-robin (buildFixtures) and festival
+ *  (buildFestivalFixtures) paths; `phase` is carried through. Deterministic; ids `sm-${n}` in input
+ *  order (each match takes the earliest slot-major, then day, then lowest-index free field). */
 export function placeMatches(
   raw: RawMatch[], startDate: string, endDate: string, dailyStart: string, eventId: string,
 ): ScheduledMatch[] {
   const days = dateRange(startDate, endDate);
   const D = days.length;
-  const teamBusy = new Set<string>();  // `${day}:${time}#${team}` — a team can't be on two fields at once
-  const fieldBusy = new Set<string>(); // `${day}:${time}#${field}` — a field hosts one match per (day, time)
+  const base = hhmmToMins(dailyStart);
+  const fieldIv = new Map<string, [number, number][]>(); // `${day}#${field}` → busy [start,end) intervals
+  const teamIv = new Map<string, [number, number][]>();  // `${day}#${team}`  → busy [start,end) intervals
+  const overlaps = (m: Map<string, [number, number][]>, key: string, s: number, e: number): boolean =>
+    (m.get(key) ?? []).some(([a, b]) => a < e && s < b);
+  const mark = (m: Map<string, [number, number][]>, key: string, s: number, e: number): void => {
+    const l = m.get(key); if (l) l.push([s, e]); else m.set(key, [[s, e]]);
+  };
   return raw.map((r, idx) => {
-    let day = 0, time = dailyStart, field = r.place.fields[0]!;
+    let day = 0, slot = 0, field = r.place.fields[0]!;
     // First conflict-free position: slot-major (spread across days at the earliest time first).
     for (let s = 0; ; s++) {
-      const t = addMinutes(dailyStart, s * r.place.slotMinutes);
+      const st = base + s * r.place.slotMinutes;
+      const en = st + r.place.slotMinutes;
       let done = false;
       for (let d = 0; d < D; d++) {
-        if (teamBusy.has(`${d}:${t}#${r.home}`) || teamBusy.has(`${d}:${t}#${r.away}`)) continue;
-        // First of this category's fields that is free at (day, time) — deterministic, lowest index.
-        const free = r.place.fields.find((f) => !fieldBusy.has(`${d}:${t}#${f}`));
+        if (overlaps(teamIv, `${d}#${r.home}`, st, en) || overlaps(teamIv, `${d}#${r.away}`, st, en)) continue;
+        // First of this category's fields free for the whole interval — deterministic, lowest index.
+        const free = r.place.fields.find((f) => !overlaps(fieldIv, `${d}#${f}`, st, en));
         if (free === undefined) continue;
-        day = d; time = t; field = free;
-        teamBusy.add(`${d}:${t}#${r.home}`); teamBusy.add(`${d}:${t}#${r.away}`);
-        fieldBusy.add(`${d}:${t}#${free}`);
+        day = d; slot = s; field = free;
+        mark(teamIv, `${d}#${r.home}`, st, en); mark(teamIv, `${d}#${r.away}`, st, en);
+        mark(fieldIv, `${d}#${free}`, st, en);
         done = true; break;
       }
       if (done) break;
     }
     return {
       id: `sm-${idx + 1}`, sportEventId: eventId, categoryId: r.categoryId, groupLabel: r.groupLabel,
-      day: days[day]!, time, field, home: r.home, away: r.away,
+      day: days[day]!, time: addMinutes(dailyStart, slot * r.place.slotMinutes), field, home: r.home, away: r.away,
       ...(r.phase ? { phase: r.phase } : {}),
     };
   });

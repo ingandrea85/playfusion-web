@@ -118,6 +118,21 @@ test('test_buildFixtures_pinnedAndRotatingGroupsNeverDoubleBookAField', () => {
   assertNoTeamTwicePerSlot(m);
 });
 
+test('test_buildFixtures_differentDurationsSharingAField_noIntervalOverlap', () => {
+  // U10 slot = 2*20+10 = 50min; U12 slot = 1*20+0 = 20min. Both pinned to the SAME field: their
+  // busy intervals must not overlap even though the start-times differ.
+  const m = buildFixtures('evt-1', '2026-08-29', '2026-08-29', '09:00', [
+    cat('U10', [{ label: 'G', teams: ['A', 'B'], field: 'Campo 1' }], { fields: ['Campo 1'] }),
+    cat('U12', [{ label: 'G', teams: ['C', 'D'], field: 'Campo 1' }], { fields: ['Campo 1'], periods: 1, periodMinutes: 20, breakMinutes: 0 }),
+  ]);
+  expect(m).toHaveLength(2);
+  expect(m.every((x) => x.field === 'Campo 1')).toBe(true);
+  const dur: Record<string, number> = { U10: 50, U12: 20 };
+  const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+  const [a, b] = m.map((x) => [toMin(x.time), toMin(x.time) + dur[x.categoryId]!] as [number, number]).sort((p, q) => p[0] - q[0]);
+  expect(a![1]).toBeLessThanOrEqual(b![0]); // [start,end) intervals are disjoint on the shared field
+});
+
 test('test_buildFixtures_isDeterministicWithSmIds', () => {
   const m = buildFixtures('evt-1', '2026-08-29', '2026-08-29', '09:00', [cat('U10', [{ label: 'Girone A', teams: ['A', 'B'] }])]);
   expect(m).toHaveLength(1);
