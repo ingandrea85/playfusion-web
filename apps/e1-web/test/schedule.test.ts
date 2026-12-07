@@ -387,3 +387,67 @@ describe('schedule config: solo tabellone (S4) hides group-only inputs', () => {
     expect(html).toContain('cfg-periods')            // match-timing inputs stay
   })
 })
+
+describe('format per category (#156)', () => {
+  const card = { fields: ['Campo A'], periods: 1, periodMinutes: 10, breakMinutes: 0, legs: 'SINGLE' as const }
+  const mixed = { ...cfg, byCategory: { U10: { ...card, format: 'festival' as const }, U12: card } }
+  const cardOf = (root: ParentNode, c: string) => root.querySelector<HTMLElement>(`.js-playcard[data-cat="${c}"]`)!
+
+  it('per-category cards carry a Formato select; the festival card hides finals/legs, the other keeps them', () => {
+    const root = document.createElement('div'); root.innerHTML = renderSchedule(data('NONE', [], mixed))
+    expect(cardOf(root, 'U10').querySelector<HTMLSelectElement>('.cfg-format')!.value).toBe('festival')
+    expect(cardOf(root, 'U12').querySelector<HTMLSelectElement>('.cfg-format')!.value).toBe('groups+bracket')
+    expect(cardOf(root, 'U10').querySelector('.cfg-finalsType')).toBeNull()
+    expect(cardOf(root, 'U10').querySelector('.cfg-festivalMatchesPerTeam')).not.toBeNull()
+    expect(cardOf(root, 'U12').querySelector('.cfg-finalsType')).not.toBeNull()
+    expect(cardOf(root, 'U12').querySelector('.cfg-legs')).not.toBeNull()
+    // Mixed formats: finals date still needed; pools toggle offered for the festival category.
+    expect(root.querySelector('#finalsDate')).not.toBeNull()
+    expect(root.querySelector('#festivalUsePools')).not.toBeNull()
+  })
+
+  it('a festival event offers no per-category format choice', () => {
+    const d = data('NONE', [], { ...cfg, byCategory: { U10: card, U12: card } })
+    const html = renderSchedule({ ...d, event: { ...event, format: 'festival' } })
+    expect(html).not.toContain('cfg-format')
+  })
+
+  it('a solo-tabellone event offers only Solo tabellone / Festival', () => {
+    const d = data('NONE', [], { ...cfg, byCategory: { U10: card, U12: card } })
+    const root = document.createElement('div'); root.innerHTML = renderSchedule({ ...d, event: { ...event, format: 'bracket' }, gironi: {} })
+    const opts = [...cardOf(root, 'U10').querySelectorAll<HTMLOptionElement>('.cfg-format option')].map((o) => o.value)
+    expect(opts).toEqual(['bracket', 'festival'])
+  })
+
+  it('switching a category to Festival re-renders its card and sends format only for the override', async () => {
+    const o7 = { generateSchedule: vi.fn().mockResolvedValue({}) }
+    const o5 = { listRegistrations: vi.fn().mockResolvedValue([]) }
+    const ctx = { client: { o7, o5 } as any, orgId: 'o', e3BaseUrl: '', navigate: () => {}, refresh: vi.fn() }
+    const d = data('NONE', [], { ...cfg, byCategory: { U10: card, U12: card } })
+    const root = document.createElement('div'); root.innerHTML = renderSchedule(d)
+    scheduleScreen.mount!(root, ctx as any, d)
+    const sel = cardOf(root, 'U10').querySelector<HTMLSelectElement>('.cfg-format')!
+    sel.value = 'festival'; sel.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(cardOf(root, 'U10').querySelector('.cfg-festivalMatchesPerTeam')).not.toBeNull()
+    expect(cardOf(root, 'U10').querySelector('.cfg-finalsType')).toBeNull()
+    expect(root.querySelector('#festivalUsePools')).not.toBeNull() // global card redrawn for the new mix
+    root.querySelector<HTMLButtonElement>('#generate')!.click()
+    await vi.waitFor(() => expect(o7.generateSchedule).toHaveBeenCalled())
+    const sent = o7.generateSchedule.mock.calls[0]![1]
+    expect(sent.byCategory.U10.format).toBe('festival')
+    expect(sent.byCategory.U12.format).toBeUndefined() // same as the event ⇒ not stored
+  })
+
+  it('calendar: gironi/finali filter hidden only for the festival category', () => {
+    const ms: ScheduledMatchView[] = [
+      { ...match, id: 'f1', categoryId: 'U10', groupLabel: '', phase: 'FESTIVAL' },
+      { ...match, id: 'g1', categoryId: 'U12', groupLabel: 'Girone A' },
+    ]
+    const root = document.createElement('div'); root.innerHTML = renderSchedule(data('GENERATED', ms, mixed))
+    const ctx = { client: { o7: { getDirectorToken: vi.fn().mockResolvedValue({ token: 't' }) }, o5: { listRegistrations: vi.fn().mockResolvedValue([]) } } as any, orgId: 'o', e3BaseUrl: '', navigate: () => {}, refresh: () => {} }
+    scheduleScreen.mount!(root, ctx as any, data('GENERATED', ms, mixed))
+    expect(root.querySelector('#cal-girtabs')!.innerHTML).toBe('') // U10 (festival) selected first
+    root.querySelector<HTMLButtonElement>('#cal-cattabs [data-key="U12"]')!.click()
+    expect(root.querySelector('#cal-girtabs')!.innerHTML).toContain('Girone A')
+  })
+})

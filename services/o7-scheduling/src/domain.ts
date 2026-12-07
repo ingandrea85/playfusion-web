@@ -36,7 +36,13 @@ export interface CategorySchedule {
   finalsQualifiersPerGroup?: number;
   /** Festival: matches each team plays (default 3). Per-category override of the top-level default. */
   festivalMatchesPerTeam?: number;
+  /** #156: this category's competition format, overriding the o3 event format (the default). Lets one
+   *  event mix e.g. a non-competitive Festival U6 with gironi+finali U8–U12. Absent ⇒ event format. */
+  format?: EventFormat;
 }
+
+/** The event formats (Epic #143). Mirrors o3's `SportEvent.format` structurally (ADR-002: no import). */
+export type EventFormat = 'groups' | 'groups+bracket' | 'bracket' | 'festival';
 
 /** Fields + match-format params live on the Schedule (O7), never on the Event/Category.
  *  The top-level fields/periods/…/legs are the DEFAULTS applied to every category; S22
@@ -86,6 +92,13 @@ export function categoryConfig(config: ScheduleConfig, categoria: string): Categ
     finalsQualifiersPerGroup: config.finalsQualifiersPerGroup,
     festivalMatchesPerTeam: config.festivalMatchesPerTeam,
   };
+}
+
+/** #156: a category's effective format — its `byCategory[c].format` override, else the event's format,
+ *  else the legacy default `groups+bracket`. NOT part of `categoryConfig`'s top-level fallback on
+ *  purpose: the "same config for all" defaults never carry a format, the event does. */
+export function categoryFormat(config: ScheduleConfig, categoria: string, eventFormat: EventFormat | undefined): EventFormat {
+  return config.byCategory?.[categoria]?.format ?? eventFormat ?? 'groups+bracket';
 }
 
 export interface Schedule {

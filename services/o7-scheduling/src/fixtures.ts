@@ -70,7 +70,7 @@ interface Placement { fields: string[]; slotMinutes: number }
  *  are checked for real overlap, not just an identical start-time. */
 /** A match to place: teams + its category's placement (fields + slot length), plus an optional phase
  *  (group fixtures leave it absent; festival matches set 'FESTIVAL'). */
-interface RawMatch { categoryId: string; groupLabel: string; home: string; away: string; place: Placement; phase?: MatchPhase }
+export interface RawMatch { categoryId: string; groupLabel: string; home: string; away: string; place: Placement; phase?: MatchPhase }
 
 /** Greedy first-fit placement over (time-slot → day → field). Occupancy is tracked as busy
  *  INTERVALS [start, start+duration) per (day, field) and per (day, team), so a field hosts one
@@ -121,6 +121,12 @@ export function placeMatches(
 export function buildFixtures(
   eventId: string, startDate: string, endDate: string, dailyStart: string, cats: FixtureCategory[], phase?: MatchPhase,
 ): ScheduledMatch[] {
+  return placeMatches(groupRaw(cats, phase), startDate, endDate, dailyStart, eventId);
+}
+
+/** The unplaced round-robin matches of the given categories' groups (see buildFixtures). Exposed so the
+ *  generator can merge several formats' matches into ONE placement grid (#156 format per category). */
+export function groupRaw(cats: FixtureCategory[], phase?: MatchPhase): RawMatch[] {
   const raw: RawMatch[] = [];
   for (const cat of cats) {
     const slotMinutes = cat.periods * cat.periodMinutes + cat.breakMinutes;
@@ -138,7 +144,7 @@ export function buildFixtures(
       }
     }
   }
-  return placeMatches(raw, startDate, endDate, dailyStart, eventId);
+  return raw;
 }
 
 /** One festival category: its confirmed teams + how many matches each plays + its placement config. */
@@ -153,6 +159,11 @@ export interface FestivalCategory {
 export function buildFestivalFixtures(
   eventId: string, startDate: string, endDate: string, dailyStart: string, cats: FestivalCategory[],
 ): ScheduledMatch[] {
+  return placeMatches(festivalRaw(cats), startDate, endDate, dailyStart, eventId);
+}
+
+/** The unplaced festival rotation matches (phase FESTIVAL) of the given categories. */
+export function festivalRaw(cats: FestivalCategory[]): RawMatch[] {
   const raw: RawMatch[] = [];
   for (const cat of cats) {
     const slotMinutes = cat.periods * cat.periodMinutes + cat.breakMinutes;
@@ -162,5 +173,5 @@ export function buildFestivalFixtures(
       raw.push({ categoryId: cat.id, groupLabel: '', home, away, place, phase: 'FESTIVAL' });
     }
   }
-  return placeMatches(raw, startDate, endDate, dailyStart, eventId);
+  return raw;
 }

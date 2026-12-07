@@ -1,5 +1,6 @@
 import { esc, renderCalendar, renderTabs, categoryKeys, renderStepper, wireSteppers, readStepper, displayStatus, matchStatusBadge, calendarGironeTabs, filterCalendarMatches, finalsPhaseTabs, FINALS_TAB, renderBracket, renderShareLink, wireShareLinks, withPending } from '@playfusion/app-shell'
-import type { CategorySchedule, CustomFinalsFormat, EventDetail, FinalsType, GironiMap, Group, ScheduleConfig, ScheduleView, ScheduledMatchView } from '@playfusion/rest-client'
+import { categoryFormat, categoryFormatOptions } from '@playfusion/rest-client'
+import type { CategorySchedule, CustomFinalsFormat, EventDetail, EventFormat, FinalsType, GironiMap, Group, ScheduleConfig, ScheduleView, ScheduledMatchView } from '@playfusion/rest-client'
 import { setGroupField } from './gironi.js'
 import { toast } from '../toast.js'
 import { previewDraws, formatExplainer, type FormulaInput } from '@playfusion/finals-format'
@@ -31,6 +32,21 @@ const STATUS_LABEL: Record<ScheduleView['status'], string> = {
 }
 const isLocked = (s: ScheduleView['status']): boolean => s === 'APPROVED' || s === 'PUBLISHED'
 const catName = (c: string): string => c
+
+/** #156: labels of the per-category "Formato" select. */
+const FORMAT_LABEL: Record<EventFormat, string> = {
+  'groups': 'Gironi',
+  'groups+bracket': 'Gironi + tabellone',
+  'bracket': 'Solo tabellone',
+  'festival': 'Festival (non competitivo)',
+}
+/** #156: the per-category format select — only on per-category cards, only when the event allows a choice. */
+function formatSelect(format: EventFormat, options: EventFormat[], dis: string): string {
+  if (options.length < 2) return ''
+  return `<div class="pf-field"><label>Formato</label><select class="cfg-format" ${dis}>
+      ${options.map((f) => `<option value="${f}"${f === format ? ' selected' : ''}>${esc(FORMAT_LABEL[f])}</option>`).join('')}
+    </select></div>`
+}
 
 const defaultCat = (c: ScheduleConfig): CategorySchedule =>
   ({ fields: c.fields, periods: c.periods, periodMinutes: c.periodMinutes, breakMinutes: c.breakMinutes, legs: c.legs,
@@ -84,7 +100,7 @@ function gfEntriesFor(cat: string | undefined, categorie: string[], gironi: Giro
  *  tagged with data-cat; absent → the shared "same for all" card. Epic #143 (S4): a `bracket`
  *  (solo tabellone) event hides the group-only inputs — Andata/ritorno + the finals-format row
  *  (its bracket is auto-seeded from the participants, not from gironi). SP-B1: appends the live formula. */
-function playCard(cc: CategorySchedule, locked: boolean, formats: CustomFinalsFormat[], cat: string | undefined, bracket: boolean, count: number, groups: number, festival = false, gironi: GironiMap = {}, categorie: string[] = []): string {
+function playCard(cc: CategorySchedule, locked: boolean, formats: CustomFinalsFormat[], cat: string | undefined, bracket: boolean, count: number, groups: number, festival = false, gironi: GironiMap = {}, categorie: string[] = [], format?: EventFormat, formatOptions: EventFormat[] = []): string {
   const dis = locked ? 'disabled' : ''
   // Per-girone field assignment (only group-based formats have gironi).
   const gfWrap = (!festival && !bracket)
@@ -114,6 +130,8 @@ function playCard(cc: CategorySchedule, locked: boolean, formats: CustomFinalsFo
     ${thirdPlace}`
   return `<div class="pf-card js-playcard"${cat ? ` data-cat="${esc(cat)}"` : ''} style="background:var(--color-surface-sunken)">
     ${cat ? `<h3 class="pf-h4" style="margin-top:0">${esc(cat)}</h3>` : ''}
+    ${cat && format ? formatSelect(format, formatOptions, dis) : ''}
+    ${festival && cat && formatOptions.length > 1 ? '<p class="pf-muted" style="margin:0 0 var(--space-sm);font-size:13px">Festival: incontri senza classifica né finali, sugli stessi campi delle altre categorie.</p>' : ''}
     <div class="pf-field"><label>Campi (separati da virgola)</label>
       <input class="cfg-fields" value="${esc(cc.fields.join(', '))}" placeholder="es. Campo A, Campo B" ${dis} /></div>
     ${gfWrap}
@@ -132,15 +150,36 @@ function playCard(cc: CategorySchedule, locked: boolean, formats: CustomFinalsFo
 /** A representative team count for the shared "same for all" card = the busiest category. */
 const repCount = (teamsByCat: Record<string, number>): number => Math.max(0, ...Object.values(teamsByCat))
 
-function renderConfigBody(mode: 'all' | 'per', config: ScheduleConfig, categorie: string[], locked: boolean, formats: CustomFinalsFormat[], bracket: boolean, teamsByCat: Record<string, number>, festival = false, gironi: GironiMap = {}): string {
+function renderConfigBody(mode: 'all' | 'per', config: ScheduleConfig, categorie: string[], locked: boolean, formats: CustomFinalsFormat[], eventFormat: EventFormat | undefined, teamsByCat: Record<string, number>, gironi: GironiMap = {}): string {
   const groups = config.groupsCount || 1
-  if (mode === 'all') return playCard(defaultCat(config), locked, formats, undefined, bracket, repCount(teamsByCat), groups, festival, gironi, categorie)
-  return categorie.map((c) => playCard(config.byCategory?.[c] ?? defaultCat(config), locked, formats, c, bracket, teamsByCat[c] ?? 0, groups, festival, gironi, categorie)).join('')
+  const ev = eventFormat ?? 'groups+bracket'
+  if (mode === 'all') return playCard(defaultCat(config), locked, formats, undefined, ev === 'bracket', repCount(teamsByCat), groups, ev === 'festival', gironi, categorie)
+  // #156: each category card renders for ITS format (override, else the event format).
+  const options = categoryFormatOptions(eventFormat)
+  return categorie.map((c) => {
+    const f = categoryFormat(config, c, eventFormat)
+    return playCard(config.byCategory?.[c] ?? defaultCat(config), locked, formats, c, f === 'bracket', teamsByCat[c] ?? 0, groups, f === 'festival', gironi, categorie, f, options)
+  }).join('')
 }
 
-function globalCard(config: ScheduleConfig, locked: boolean, bracket: boolean, festival = false): string {
+/** #156: the formats in play across the event's categories (per-category mode), else just the event's. */
+function formatsInPlay(config: ScheduleConfig, categorie: string[], eventFormat: EventFormat | undefined): EventFormat[] {
+  if (!config.byCategory) return [eventFormat ?? 'groups+bracket']
+  return [...new Set(categorie.map((c) => categoryFormat(config, c, eventFormat)))]
+}
+
+function globalCard(config: ScheduleConfig, locked: boolean, inPlay: EventFormat[], eventFormat: EventFormat | undefined): string {
   const dis = locked ? 'disabled' : ''
-  const hint = festival
+  // #156: with mixed formats the card adapts to the formats actually in play.
+  const festival = inPlay.every((f) => f === 'festival')
+  const bracket = inPlay.every((f) => f === 'bracket')
+  const anyFestival = inPlay.includes('festival')
+  const mixed = inPlay.length > 1
+  // Pools are composed in the Gironi/Pool tab, which a solo-tabellone event hides.
+  const poolsToggle = anyFestival && eventFormat !== 'bracket'
+  const hint = mixed
+    ? 'Gli slot per giornata sono calcolati automaticamente. Le categorie hanno formati diversi: tutte le partite condividono gli stessi campi senza sovrapposizioni, e finali e tabelloni si giocano dopo le altre partite della giornata.'
+    : festival
     ? 'Gli slot per giornata sono calcolati automaticamente. Ogni squadra gioca il numero di incontri impostato, senza classifiche né finali.'
     : bracket
     ? 'Gli slot per giornata sono calcolati automaticamente. Il <b>tabellone</b> è generato dai partecipanti iscritti (eliminazione diretta).'
@@ -152,18 +191,20 @@ function globalCard(config: ScheduleConfig, locked: boolean, bracket: boolean, f
       <div class="pf-field" style="margin-bottom:0"><label>Inizio giornata</label><input id="dailyStart" type="time" value="${esc(config.dailyStart)}" ${dis} /></div>
       ${dateField}
     </div>
-    ${festival ? `<label class="pf-switch" style="margin-top:var(--space-sm)"><input type="checkbox" id="festivalUsePools" ${config.festivalUsePools ? 'checked' : ''} ${dis} /> Suddividi in pool (le squadre giocano dentro il pool — componili nel tab <b>Pool</b>)</label>` : ''}
+    ${poolsToggle ? `<label class="pf-switch" style="margin-top:var(--space-sm)"><input type="checkbox" id="festivalUsePools" ${config.festivalUsePools ? 'checked' : ''} ${dis} /> ${mixed ? 'Categorie Festival suddivise in pool' : 'Suddividi in pool'} (le squadre giocano dentro il pool — componili nel tab <b>${eventFormat === 'festival' ? 'Pool' : 'Gironi'}</b>)</label>` : ''}
     <p class="pf-muted" style="margin:var(--space-sm) 0 0">${hint}</p></div>`
 }
 
-function configSection(config: ScheduleConfig, categorie: string[], status: ScheduleView['status'], formats: CustomFinalsFormat[], bracket: boolean, teamsByCat: Record<string, number>, festival = false, gironi: GironiMap = {}): string {
+function configSection(config: ScheduleConfig, categorie: string[], status: ScheduleView['status'], formats: CustomFinalsFormat[], eventFormat: EventFormat | undefined, teamsByCat: Record<string, number>, gironi: GironiMap = {}): string {
   const locked = isLocked(status)
   const mode = config.byCategory ? 'per' : 'all'
-  return `${globalCard(config, locked, bracket, festival)}
+  const canMix = categoryFormatOptions(eventFormat).length > 1
+  return `<div id="globalcard">${globalCard(config, locked, formatsInPlay(config, categorie, eventFormat), eventFormat)}</div>
     <div class="pf-card">
       <h2 class="pf-h3">Config di gioco</h2>
       <label class="pf-switch"><input type="checkbox" id="sameForAll" ${mode === 'all' ? 'checked' : ''} ${locked ? 'disabled' : ''} /> Stessa config di gioco per tutte le categorie</label>
-      <div id="cfgbody" style="margin-top:var(--space-md)">${renderConfigBody(mode, config, categorie, locked, formats, bracket, teamsByCat, festival, gironi)}</div>
+      ${canMix && !locked ? '<p class="pf-muted" style="margin:var(--space-xs) 0 0;font-size:13px">Per dare a una categoria un formato diverso (es. Under 6 in Festival senza classifica) togli la spunta e scegli il <b>Formato</b> nella sua scheda.</p>' : ''}
+      <div id="cfgbody" style="margin-top:var(--space-md)">${renderConfigBody(mode, config, categorie, locked, formats, eventFormat, teamsByCat, gironi)}</div>
       ${locked
         ? '<p class="pf-muted" style="margin-top:var(--space-md)">Calendario approvato: configurazione bloccata.</p>'
         : '<button class="pf-btn pf-btn--primary" id="generate" style="margin-top:var(--space-md)">Genera calendario</button>'}
@@ -186,8 +227,8 @@ const filterMatches = (matches: ScheduledMatchView[], selCat: string, selGir: st
 
 /** Calendar card with Category + (Gironi | Finali) + dynamic phase filter tabs — shared UX with E3/director. */
 function calendarCard(matches: ScheduledMatchView[], selCat: string, selGir: string): string {
-  // Festival (non-competitive): no gironi/finali — plain list, no phase filter.
-  const isFestival = matches.some((m) => m.phase === 'FESTIVAL')
+  // Festival (non-competitive): no gironi/finali — plain list, no phase filter. #156: per category.
+  const isFestival = matches.some((m) => m.categoryId === selCat && m.phase === 'FESTIVAL')
   const gtabs = calendarGironeTabs(matches, selCat)
   return `<div class="pf-card"><div class="pf-row" style="justify-content:space-between;align-items:center"><h2 class="pf-h3" style="margin:0">Calendario</h2>
       <button type="button" class="pf-btn pf-btn--ghost js-dl-cal">⬇ Scarica calendario (.xls)</button></div>
@@ -214,12 +255,10 @@ function directorCard(event: EventDetail, matches: ScheduledMatchView[]): string
 
 export function renderSchedule(data: ScheduleData): string {
   const { event, schedule, matches } = data
-  const bracket = event.format === 'bracket'
-  const festival = event.format === 'festival'
   const calendar = schedule.status === 'NONE' ? '' : calendarCard(matches, categoryKeys(matches)[0] ?? '', 'ALL')
   const directors = schedule.status === 'NONE' ? '' : directorCard(event, matches)
   return workspaceShell(event, 'schedule',
-    `<div id="err"></div>${configSection(schedule.config, event.categorie, schedule.status, data.finalsFormats, bracket, data.teamsByCat, festival, data.gironi)}${actionsCard(schedule.status)}${calendar}${directors}`)
+    `<div id="err"></div>${configSection(schedule.config, event.categorie, schedule.status, data.finalsFormats, event.format, data.teamsByCat, data.gironi)}${actionsCard(schedule.status)}${calendar}${directors}`)
 }
 
 export const scheduleScreen: Screen<ScheduleData> = {
@@ -256,8 +295,7 @@ export const scheduleScreen: Screen<ScheduleData> = {
     if (isLocked(data.schedule.status)) { wireStatus(); return }
 
     const categorie = data.event.categorie
-    const bracket = data.event.format === 'bracket'
-    const festival = data.event.format === 'festival'
+    const eventFormat = data.event.format
     const groups = data.schedule.config.groupsCount || 1
     const cfgbody = root.querySelector('#cfgbody')!
     const sameForAll = root.querySelector<HTMLInputElement>('#sameForAll')
@@ -270,7 +308,8 @@ export const scheduleScreen: Screen<ScheduleData> = {
           const holder = card.querySelector('.js-formula'); if (!holder) return
           const cat = card.getAttribute('data-cat')
           const count = cat ? (data.teamsByCat[cat] ?? 0) : repCount(data.teamsByCat)
-          holder.innerHTML = renderFormula(readCard(card), bracket, count, groups)
+          const cc = readCard(card)
+          holder.innerHTML = renderFormula(cc, (cc.format ?? eventFormat) === 'bracket', count, groups)
         }
         card.addEventListener('input', redraw)
         card.addEventListener('change', redraw)
@@ -298,7 +337,33 @@ export const scheduleScreen: Screen<ScheduleData> = {
         bindSelects()
       })
     }
-    sameForAll?.addEventListener('change', () => { cfgbody.innerHTML = renderConfigBody(mode(), data.schedule.config, categorie, false, data.finalsFormats, bracket, data.teamsByCat, festival, data.gironi); wireFormula(); wireGroupFields() })
+    sameForAll?.addEventListener('change', () => { cfgbody.innerHTML = renderConfigBody(mode(), data.schedule.config, categorie, false, data.finalsFormats, eventFormat, data.teamsByCat, data.gironi); wireFormula(); wireGroupFields(); redrawGlobal() })
+
+    // #156: a category's "Formato" change re-renders the cards for the new format (keeping every value
+    // typed so far) and the global card (pools toggle / finals date depend on the formats in play).
+    const draftConfig = (): ScheduleConfig => {
+      const byCategory: Record<string, CategorySchedule> = {}
+      cfgbody.querySelectorAll('.js-playcard[data-cat]').forEach((card) => { byCategory[card.getAttribute('data-cat')!] = readCard(card) })
+      const upEl = root.querySelector<HTMLInputElement>('#festivalUsePools')
+      return {
+        ...data.schedule.config,
+        dailyStart: root.querySelector<HTMLInputElement>('#dailyStart')?.value || data.schedule.config.dailyStart,
+        finalsDate: root.querySelector<HTMLInputElement>('#finalsDate')?.value || data.schedule.config.finalsDate,
+        ...(upEl ? { festivalUsePools: upEl.checked } : {}),
+        ...(mode() === 'per' ? { byCategory } : {}),
+      }
+    }
+    const redrawGlobal = () => {
+      const g = root.querySelector('#globalcard'); if (!g) return
+      const draft = draftConfig()
+      g.innerHTML = globalCard(draft, false, formatsInPlay(draft, categorie, eventFormat), eventFormat)
+    }
+    cfgbody.addEventListener('change', (e) => {
+      if (!(e.target as HTMLElement).classList?.contains('cfg-format')) return
+      const draft = draftConfig()
+      cfgbody.innerHTML = renderConfigBody('per', draft, categorie, false, data.finalsFormats, eventFormat, data.teamsByCat, data.gironi)
+      wireFormula(); wireGroupFields(); redrawGlobal()
+    })
 
     const readCard = (el: Element): CategorySchedule => {
       const val = (s: string) => el.querySelector<HTMLInputElement>(s)?.value ?? ''
@@ -311,7 +376,10 @@ export const scheduleScreen: Screen<ScheduleData> = {
       const bracket = Number(val('.cfg-finalsTeamsToBracket'))
       const qualPerGroup = Number(val('.cfg-qualPerGroup'))
       const thirdPlace = el.querySelector<HTMLInputElement>('.cfg-thirdplace')?.checked
+      // #156: store the category's format only when it differs from the event's (absent ⇒ event format).
+      const fmt = el.querySelector<HTMLSelectElement>('.cfg-format')?.value as EventFormat | undefined
       return {
+        ...(fmt && fmt !== (eventFormat ?? 'groups+bracket') ? { format: fmt } : {}),
         fields: textToFields(val('.cfg-fields')),
         periods: num('.cfg-periods', 2), periodMinutes: num('.cfg-periodMinutes', 20),
         breakMinutes: Number(val('.cfg-breakMinutes')) || 0,
@@ -410,9 +478,10 @@ export const scheduleScreen: Screen<ScheduleData> = {
       let selCat = categoryKeys(data.matches)[0] ?? ''
       let selGir = 'ALL'
       let selPhase = 'ALL'
-      // Festival (non-competitive): no gironi/finali — plain list, no phase filter.
-      const isFestival = data.matches.some((m) => m.phase === 'FESTIVAL')
+      // Festival (non-competitive): no gironi/finali — plain list, no phase filter. #156: per category.
+      const isFestivalCat = (c: string) => data.matches.some((m) => m.categoryId === c && m.phase === 'FESTIVAL')
       function draw() {
+        const isFestival = isFestivalCat(selCat)
         catbar.innerHTML = renderTabs(categoryKeys(data.matches).map((c) => ({ key: c, label: c })), selCat)
         catbar.querySelectorAll<HTMLButtonElement>('[data-key]').forEach((b) =>
           b.addEventListener('click', () => { selCat = b.dataset.key!; selGir = 'ALL'; selPhase = 'ALL'; draw() }))

@@ -13,8 +13,8 @@ export function renderPublicCalendar(event: EventDetail, schedule: ScheduleView,
   const published = schedule.status === 'PUBLISHED'
   const keys = categoryKeys(matches)
   const selCat = (initialCat && keys.includes(initialCat) ? initialCat : keys[0]) ?? ''
-  // Festival (non-competitive): no gironi/finali — plain match list, no phase filter.
-  const isFestival = matches.some((m) => m.phase === 'FESTIVAL')
+  // Festival (non-competitive): no gironi/finali — plain match list, no phase filter. #156: per category.
+  const isFestival = matches.some((m) => m.categoryId === selCat && m.phase === 'FESTIVAL')
   const inner = published
     ? `<div id="cal-cattabs">${renderTabs(keys.map((c) => ({ key: c, label: c })), selCat)}</div>
        <div id="cal-girtabs">${isFestival ? '' : renderTabs(gironeTabs(matches, selCat), 'ALL')}</div>
@@ -42,8 +42,9 @@ export function wirePublicCalendar(root: ParentNode, matches: ScheduledMatchView
   let selCat = (initialCat && keys.includes(initialCat) ? initialCat : keys[0]) ?? ''
   let selGir = 'ALL'
   let selPhase = 'ALL'
-  const isFestival = matches.some((m) => m.phase === 'FESTIVAL')
+  const isFestivalCat = (cat: string) => matches.some((m) => m.categoryId === cat && m.phase === 'FESTIVAL')
   function draw() {
+    const isFestival = isFestivalCat(selCat)
     catbar.innerHTML = renderTabs(keys.map((c) => ({ key: c, label: c })), selCat)
     catbar.querySelectorAll<HTMLButtonElement>('[data-key]').forEach((b) =>
       b.addEventListener('click', () => { selCat = b.dataset.key!; selGir = 'ALL'; selPhase = 'ALL'; draw() }))
