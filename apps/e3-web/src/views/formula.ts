@@ -1,3 +1,4 @@
+import { categoryFormat } from '@playfusion/rest-client'
 import type { EventDetail, ScheduleConfig } from '@playfusion/rest-client'
 import { previewDraws, formatExplainer, type FormulaInput } from '@playfusion/finals-format'
 import { renderPublicTopbar, renderBracket, esc } from '@playfusion/app-shell'
@@ -7,7 +8,7 @@ import { renderPublicTopbar, renderBracket, esc } from '@playfusion/app-shell'
  *  team/player count for the category (drives the preview's numbers). */
 function inputFor(event: EventDetail, config: ScheduleConfig, categoria: string, count: number): FormulaInput {
   const cc = config.byCategory?.[categoria] ?? config
-  if (event.format === 'bracket') return { solo: true, participants: count, thirdPlace: cc.finalsThirdPlace }
+  if (categoryFormat(config, categoria, event.format) === 'bracket') return { solo: true, participants: count, thirdPlace: cc.finalsThirdPlace }
   return {
     finalsType: cc.finalsFormatId ? undefined : cc.finalsType,
     groups: config.groupsCount || 1,
@@ -25,10 +26,13 @@ const catName = (): string => 'Tabellone'
 export function renderPublicFormula(event: EventDetail, config: ScheduleConfig, teamsByCat: Record<string, number>): string {
   const id = encodeURIComponent(event.sportEventId)
   const cards = event.categorie.map((c) => {
+    // #156: a Festival category (format per category) has no formula — say so instead of a bracket.
+    const fmt = categoryFormat(config, c, event.format)
+    if (fmt === 'festival') return `<div class="pf-card"><div class="pf-calday__head pf-mono">${esc(c)}</div><p class="pf-formula__explain">🤝 Festival: incontri a rotazione, senza classifica né finali.</p></div>`
     const cc = config.byCategory?.[c] ?? config
     const input = inputFor(event, config, c, teamsByCat[c] ?? 0)
     const explain = `<p class="pf-formula__explain">💡 ${esc(formatExplainer(input))}</p>`
-    const custom = event.format !== 'bracket' && cc.finalsFormatId
+    const custom = fmt !== 'bracket' && cc.finalsFormatId
     const draws = custom ? [] : previewDraws(input)
     const preview = draws.length ? renderBracket(draws.map((d) => ({ ...d, categoryId: 'preview' })), catName, 'public') : ''
     const note = custom ? `<p class="pf-muted">Formato personalizzato: il tabellone completo appare a torneo avviato.</p>` : ''

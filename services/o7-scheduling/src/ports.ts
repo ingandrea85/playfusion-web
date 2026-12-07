@@ -1,4 +1,4 @@
-import type { ResolvedGroup, Schedule, ScheduledMatch, TieBreakCriterion, TieOverride } from './domain.js';
+import type { EventFormat, ResolvedGroup, Schedule, ScheduledMatch, TieBreakCriterion, TieOverride } from './domain.js';
 import type { Checkoff, ResourceConfig } from './resources.js';
 import type { CustomFinalsFormat } from './finals-format.js';
 
@@ -59,7 +59,7 @@ export interface EventView {
   sportProfile?: { points: { win: number; draw: number | null; loss: number }; tieBreak: string[] };
   /** Epic #143 (S4): the event structure. `bracket` = solo tabellone (no gironi, no standings; the
    *  bracket is seeded from the confirmed participants). Absent ⇒ legacy `groups+bracket`. */
-  format?: 'groups' | 'groups+bracket' | 'bracket' | 'festival';
+  format?: EventFormat;
 }
 export interface EventSource {
   get(sportEventId: string): Promise<EventView | undefined>;

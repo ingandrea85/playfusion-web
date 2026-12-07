@@ -75,3 +75,12 @@ Free: the festival branch never generates FINAL matches, so the data-driven fina
 - **Age-category templates** (U6/U8/U10/U12 quick-add) — pure UI, separate.
 - **Referto / participation / playing-time tracking** — separate slice.
 - Nothing here changes the competitive formats (`groups`/`groups+bracket`/`bracket`).
+
+## Addendum 2026-12-07 — format per category (#156)
+
+The format is no longer only event-wide. `CategorySchedule.format` (o7, per-category `byCategory`) overrides the o3 event format for one category; absent ⇒ the event format (`categoryFormat(config, cat, event.format)`, mirrored in `@playfusion/rest-client`). Typical use: minirugby U6 as Festival + U8–U12 gironi + finali in **one** event, one public link.
+
+- **Generation:** each category builds its matches with its own format (`groupRaw` / `festivalRaw` / pools), all merged into **one** `placeMatches` grid → no field/team double-booking across formats. Finals (competitive categories) and solo-tabellone brackets start on `finalsDate` after the last match of the day of **any** category (`latestEnd`, per-category slot length). With a single format everywhere the output is identical to before.
+- **Allowed overrides** (`categoryFormatOptions`): the event format stays primary and drives the hidden workspace/public tabs, so a category may only move to a format needing no hidden tab — gironi events → own format | Solo tabellone | Festival; solo-tabellone events → Solo tabellone | Festival; festival events → none.
+- **Views:** E1 Calendario shows a "Formato" select per category card (per-category mode) and stores `format` only when it differs from the event's; calendar gironi/finali filters (E1 + E3) and the public formula are decided per category. Standings/bracket views already derive categories from the data, so Festival categories never appear there.
+- **Pools:** `festivalUsePools` stays event-level and applies to every Festival category.

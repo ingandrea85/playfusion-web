@@ -25,3 +25,17 @@ describe('public formula (SP-B2)', () => {
     expect(html).toContain('Formato personalizzato')
   })
 })
+
+describe('public formula — format per category (#156)', () => {
+  it('a Festival category shows a no-standings note; the competitive one keeps its bracket', () => {
+    const cfg = { ...base, byCategory: { U6: { ...base, format: 'festival' }, U10: { ...base, finalsType: 'GROUP_KNOCKOUT', finalsQualifiersPerGroup: 2 } } } as ScheduleConfig
+    const html = renderPublicFormula(ev({ categorie: ['U6', 'U10'] }), cfg, { U6: 6, U10: 8 })
+    expect(html).toContain('Festival: incontri a rotazione, senza classifica né finali')
+    expect(html).toContain('Tabellone da 2 gironi')
+  })
+  it('a solo-tabellone category inside a gironi event is explained as a bracket from participants', () => {
+    const cfg = { ...base, byCategory: { U10: { ...base, format: 'bracket' } } } as ScheduleConfig
+    const html = renderPublicFormula(ev(), cfg, { U10: 8 })
+    expect(html).toContain('Eliminazione diretta')
+  })
+})

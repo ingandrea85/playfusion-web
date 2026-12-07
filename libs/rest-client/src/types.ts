@@ -99,6 +99,8 @@ export interface CategorySchedule {
   finalsThirdPlace?: boolean
   finalsQualifiersPerGroup?: number
   festivalMatchesPerTeam?: number
+  // #156: this category's format, overriding the event format (absent ⇒ event format)
+  format?: EventFormat
 }
 export interface ScheduleConfig {
   fields: string[]

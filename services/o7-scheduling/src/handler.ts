@@ -63,6 +63,8 @@ const categorySchedule = z.object({
   breakMinutes: z.number().int().nonnegative(),
   legs: z.enum(['SINGLE', 'HOME_AWAY']),
   festivalMatchesPerTeam: z.number().int().positive().optional(),
+  // #156: per-category format override (absent ⇒ the event format).
+  format: z.enum(['groups', 'groups+bracket', 'bracket', 'festival']).optional(),
   ...finalsFields,
 });
 export const scheduleConfigBody = z.object({

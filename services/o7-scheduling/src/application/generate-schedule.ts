@@ -1,8 +1,8 @@
 import { DomainError } from '@playfusion/platform-lib';
-import { buildFixtures, buildFestivalFixtures, type FestivalCategory } from '../fixtures.js';
+import { festivalRaw, groupRaw, placeMatches, type RawMatch } from '../fixtures.js';
 import { buildFinals, bracketFromParticipants } from '../finals.js';
 import { compileFormat, type CustomFinalsFormat } from '../finals-format.js';
-import { autoSplit, canGenerate, categoryConfig, defaultConfig, type FixtureCategory, type Schedule, type ScheduleConfig, type ScheduledMatch } from '../domain.js';
+import { autoSplit, canGenerate, categoryConfig, categoryFormat, defaultConfig, type FixtureCategory, type Schedule, type ScheduleConfig, type ScheduledMatch } from '../domain.js';
 import { EventNotFoundError } from '../errors.js';
 import type { EventSource, FinalsFormatRepository, MatchRepository, ScheduleRepository, TeamSource } from '../ports.js';
 
@@ -14,6 +14,26 @@ function addMinutes(hhmm: string, mins: number): string {
 }
 const toMinutes = (hhmm: string): number => { const [h, m] = hhmm.split(':').map(Number); return (h ?? 0) * 60 + (m ?? 0); };
 
+/** A category's slot length (match + break) from its resolved playing config. */
+const slotMinutesOf = (config: ScheduleConfig, categoria: string): number => {
+  const cc = categoryConfig(config, categoria);
+  return cc.periods * cc.periodMinutes + cc.breakMinutes;
+};
+const fromMinutes = (min: number): string => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+
+/** The clock time at which every already-placed match on `day` has ended (each with ITS category's slot
+ *  length), or `dailyStart` when none is on that day. #156: with mixed formats the finals/brackets of one
+ *  category must wait for the group AND festival matches of the others sharing the fields. */
+function latestEnd(matches: ScheduledMatch[], day: string, config: ScheduleConfig, dailyStart: string): string {
+  let end = toMinutes(dailyStart);
+  for (const m of matches) {
+    if (m.day !== day) continue;
+    const e = toMinutes(m.time) + slotMinutesOf(config, m.categoryId);
+    if (e > end) end = e;
+  }
+  return fromMinutes(end);
+}
+
 /** S12/S13: build the finals matches for every category and place them on `finalsDate`.
  *  Finals must start AFTER the group matches of that day finish, so the start time is the latest
  *  group-match end on `finalsDate` (else `dailyStart`); from there time/field are sequential per
@@ -24,15 +44,9 @@ function buildFinalMatches(
   cats: FixtureCategory[], config: ScheduleConfig, fixtures: ScheduledMatch[],
   formatMap: Map<string, CustomFinalsFormat | undefined>,
 ): ScheduledMatch[] {
-  // Latest end among group fixtures scheduled on the finals day → finals start there (or dailyStart).
-  const slotOf = new Map(cats.map((c) => [c.id, c.periods * c.periodMinutes + c.breakMinutes]));
-  let startMin = toMinutes(dailyStart);
-  for (const f of fixtures) {
-    if (f.day !== finalsDate) continue;
-    const end = toMinutes(f.time) + (slotOf.get(f.categoryId) ?? 0);
-    if (end > startMin) startMin = end;
-  }
-  const finalsStart = `${String(Math.floor(startMin / 60) % 24).padStart(2, '0')}:${String(startMin % 60).padStart(2, '0')}`;
+  // Latest end among the matches already placed on the finals day (any category, any format — #156)
+  // → finals start there (or dailyStart).
+  const finalsStart = latestEnd(fixtures, finalsDate, config, dailyStart);
 
   const out: ScheduledMatch[] = [];
   let n = 0;
@@ -80,7 +94,7 @@ function buildFinalMatches(
  *  check — same simplification as the finals). */
 const SEED_ONLY = /^Seed (\d+)$/;
 function buildBracketMatches(
-  sportEventId: string, finalsDate: string, dailyStart: string,
+  sportEventId: string, finalsDate: string, start: string,
   categorie: string[], config: ScheduleConfig,
   byCategory: Map<string, string[]>, formatMap: Map<string, CustomFinalsFormat | undefined>,
 ): ScheduledMatch[] {
@@ -105,7 +119,7 @@ function buildBracketMatches(
     draws.forEach((d, i) => {
       out.push({
         id: `bm-${++n}`, sportEventId, categoryId: categoria, groupLabel: d.bracketLabel,
-        day: finalsDate, time: addMinutes(dailyStart, Math.floor(i / fields.length) * slotMinutes),
+        day: finalsDate, time: addMinutes(start, Math.floor(i / fields.length) * slotMinutes),
         field: fields[i % fields.length]!, home: d.home, away: d.away, status: 'SCHEDULED',
         phase: d.phase, bracketLabel: d.bracketLabel, round: d.round, order: d.order, slot: d.slot,
         ...(d.placementFrom !== undefined ? { placementFrom: d.placementFrom } : {}),
@@ -152,53 +166,51 @@ export function generateSchedule(deps: GenerateScheduleDeps) {
     const formatMap = new Map<string, CustomFinalsFormat | undefined>();
     for (const id of formatIds) formatMap.set(id, await deps.formats.get(id));
 
-    let allMatches: ScheduledMatch[];
-    if (event.format === 'bracket') {
-      // Epic #143 (S4): solo tabellone — no gironi, no group fixtures, no standings; each category's
-      // single-elimination bracket is seeded directly from its confirmed participants.
-      allMatches = buildBracketMatches(input.sportEventId, input.config.finalsDate ?? event.dates.to, input.config.dailyStart, event.categorie, input.config, byCategory, formatMap);
-    } else if (event.format === 'festival' && input.config.festivalUsePools) {
-      // Festival a POOL (non-competitive): teams are split into pools (the o3 gironi composition) and
-      // play a single round-robin WITHIN their pool. Still phase FESTIVAL → no standings, no finals.
-      const cats: FixtureCategory[] = event.categorie.map((categoria) => {
-        const composed = event.gironi?.[categoria]?.groups;
-        const groups = composed?.some((g) => g.teams.length)
-          ? composed
-          : autoSplit(byCategory.get(categoria) ?? [], input.config.groupsCount);
-        const cc = categoryConfig(input.config, categoria);
-        return { id: categoria, name: categoria, legs: 'SINGLE' as const, groups, fields: cc.fields, periods: cc.periods, periodMinutes: cc.periodMinutes, breakMinutes: cc.breakMinutes };
-      });
-      allMatches = buildFixtures(input.sportEventId, event.dates.from, event.dates.to, input.config.dailyStart, cats, 'FESTIVAL');
-    } else if (event.format === 'festival') {
-      // Festival a rotazione (default, non-competitive): each category's confirmed teams play N rotation
-      // matches. No pools, no standings (phase FESTIVAL), no finals (buildFinalMatches is not called).
-      const festCats: FestivalCategory[] = event.categorie.map((categoria) => {
-        const cc = categoryConfig(input.config, categoria);
-        return {
-          id: categoria, teams: byCategory.get(categoria) ?? [],
-          matchesPerTeam: cc.festivalMatchesPerTeam ?? 3,
-          fields: cc.fields, periods: cc.periods, periodMinutes: cc.periodMinutes, breakMinutes: cc.breakMinutes,
-        };
-      });
-      allMatches = buildFestivalFixtures(input.sportEventId, event.dates.from, event.dates.to, input.config.dailyStart, festCats);
-    } else {
-      // Resolve each category's groups: the explicit o3 gironi composition (S8) when it exists
-      // and is non-empty, otherwise the S7 auto-split of confirmed teams by config.groupsCount.
-      const cats: FixtureCategory[] = event.categorie.map((categoria) => {
-        const composed = event.gironi?.[categoria]?.groups;
-        const groups = composed?.some((g) => g.teams.length)
-          ? composed
-          : autoSplit(byCategory.get(categoria) ?? [], input.config.groupsCount);
-        // S22: each category plays on its own fields/timing/legs (byCategory override, else defaults).
-        const cc = categoryConfig(input.config, categoria);
-        return { id: categoria, name: categoria, legs: cc.legs, groups, fields: cc.fields, periods: cc.periods, periodMinutes: cc.periodMinutes, breakMinutes: cc.breakMinutes };
-      });
-      const fixtures = buildFixtures(input.sportEventId, event.dates.from, event.dates.to, input.config.dailyStart, cats);
-      // S12/S13: append each category's finals bracket (per-category format from the schedule config —
-      // moved off the o3 event; buildFinalMatches skips categories with no format).
-      const finals = buildFinalMatches(input.sportEventId, input.config.finalsDate ?? event.dates.to, input.config.dailyStart, cats, input.config, fixtures, formatMap);
-      allMatches = [...fixtures, ...finals];
+    // #156: each category plays its OWN format (byCategory override, else the event format). The
+    // group-based and festival categories' matches are merged into ONE placement grid (no field or team
+    // double-booking across formats); then the finals of the competitive categories and the brackets of
+    // the solo-tabellone categories are appended on finalsDate, after everything already on that day.
+    // With a single format for every category this reduces exactly to the former per-format paths.
+    const finalsDate = input.config.finalsDate ?? event.dates.to;
+    const raw: RawMatch[] = [];
+    const competitive: FixtureCategory[] = [];
+    const bracketCats: string[] = [];
+    // Resolve a category's groups: the explicit o3 gironi composition (S8) when it exists and is
+    // non-empty, otherwise the S7 auto-split of confirmed teams by config.groupsCount.
+    const groupsOf = (categoria: string) => {
+      const composed = event.gironi?.[categoria]?.groups;
+      return composed?.some((g) => g.teams.length) ? composed : autoSplit(byCategory.get(categoria) ?? [], input.config.groupsCount);
+    };
+    for (const categoria of event.categorie) {
+      const format = categoryFormat(input.config, categoria, event.format);
+      // S22: each category plays on its own fields/timing/legs (byCategory override, else defaults).
+      const cc = categoryConfig(input.config, categoria);
+      const timing = { fields: cc.fields, periods: cc.periods, periodMinutes: cc.periodMinutes, breakMinutes: cc.breakMinutes };
+      if (format === 'bracket') {
+        // Epic #143 (S4): solo tabellone — no gironi, no group fixtures, no standings; the category's
+        // single-elimination bracket is seeded directly from its confirmed participants (below).
+        bracketCats.push(categoria);
+      } else if (format === 'festival' && input.config.festivalUsePools) {
+        // Festival a POOL (non-competitive): round-robin WITHIN each (o3-composed) pool. Phase FESTIVAL
+        // → no standings, no finals.
+        raw.push(...groupRaw([{ id: categoria, name: categoria, legs: 'SINGLE', groups: groupsOf(categoria), ...timing }], 'FESTIVAL'));
+      } else if (format === 'festival') {
+        // Festival a rotazione (default, non-competitive): each team plays N rotation matches.
+        raw.push(...festivalRaw([{ id: categoria, teams: byCategory.get(categoria) ?? [], matchesPerTeam: cc.festivalMatchesPerTeam ?? 3, ...timing }]));
+      } else {
+        const fc: FixtureCategory = { id: categoria, name: categoria, legs: cc.legs, groups: groupsOf(categoria), ...timing };
+        competitive.push(fc);
+        raw.push(...groupRaw([fc]));
+      }
     }
+    const placed = placeMatches(raw, event.dates.from, event.dates.to, input.config.dailyStart, input.sportEventId);
+    // S12/S13: each competitive category's finals bracket (per-category finals format from the schedule
+    // config; buildFinalMatches skips categories with no format).
+    const finals = buildFinalMatches(input.sportEventId, finalsDate, input.config.dailyStart, competitive, input.config, placed, formatMap);
+    const brackets = bracketCats.length
+      ? buildBracketMatches(input.sportEventId, finalsDate, latestEnd([...placed, ...finals], finalsDate, input.config, input.config.dailyStart), bracketCats, input.config, byCategory, formatMap)
+      : [];
+    const allMatches: ScheduledMatch[] = [...placed, ...finals, ...brackets];
     await matches.replace(input.sportEventId, allMatches);
 
     const next: Schedule = { ...current, organizationId: current.organizationId, config: input.config, status: 'GENERATED' };
