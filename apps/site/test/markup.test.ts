@@ -28,3 +28,30 @@ describe('site marketing markup', () => {
     for (const tier of ['Free', 'Starter', 'Club', 'Enterprise']) expect(html).toContain(tier)
   })
 })
+
+describe('site positioning landing', () => {
+  const visible = html.replace(/<!--[\s\S]*?-->/g, '')
+
+  it('leads with the WhatsApp-link positioning and a broad (multi-sport) eyebrow', () => {
+    expect(visible).toMatch(/<h1>Un link nel gruppo WhatsApp\.<br \/>Sempre aggiornato\.<\/h1>/)
+    expect(visible).toMatch(/site-eyebrow">Per chi organizza tornei:[^<]*rugby/)
+  })
+
+  it('uses the real contact address, no placeholder domains', () => {
+    expect(visible).toContain('mailto:info@playfusion.it')
+    expect(visible).not.toMatch(/playfusion\.example/)
+  })
+
+  it('does not advertise unverified claims (next-edition copy, demo event)', () => {
+    expect(visible).not.toMatch(/edizione successiva/i)
+    expect(visible).not.toMatch(/torneo d'esempio/i)
+  })
+
+  it('keeps visible FAQ questions in sync with the JSON-LD FAQPage', () => {
+    const ld = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)![1])
+    const faq = ld['@graph'].find((n: { '@type': string }) => n['@type'] === 'FAQPage')
+    const ldQuestions = faq.mainEntity.map((q: { name: string }) => q.name)
+    const shown = [...visible.matchAll(/site-faq__item"><h3>([^<]+)<\/h3>/g)].map((m) => m[1])
+    expect(shown).toEqual(ldQuestions)
+  })
+})
