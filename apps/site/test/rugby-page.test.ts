@@ -20,9 +20,10 @@ describe('segment page /tornei-rugby', () => {
     expect(read('index.html')).toContain('href="/tornei-rugby"')
   })
 
-  it('is honest about current limits (format per event, no bonus points)', () => {
+  it('is honest about current limits (no bonus points) and sells the format per category (#156)', () => {
     expect(visible).toMatch(/Gestite i punti bonus e le mete\?<\/h3><p>Non ancora\./)
-    expect(visible).toMatch(/Oggi il formato vale per tutto l'evento/)
+    expect(visible).toMatch(/scegli il formato di ogni categoria/i)
+    expect(visible).not.toMatch(/crei (un evento|due eventi)/)
     expect(visible).not.toMatch(/edizione successiva|playfusion\.example/i)
   })
 
