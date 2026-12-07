@@ -1,6 +1,6 @@
 # PlayFusion
 
-> Software per organizzare tornei sportivi amatoriali: iscrizioni online, gironi, calendario, classifiche live, tabelloni finali e un portale pubblico per squadre e tifosi. Pensato per ASD, societa sportive e organizzatori di eventi (es. calcio a 5 e a 7).
+> Software per organizzare tornei: chi e in campo segna il risultato dal telefono, classifiche e tabellone si aggiornano da soli, e squadre, famiglie e tifosi seguono da un link condiviso nel gruppo WhatsApp, senza app e senza account. Pensato per ASD, societa sportive, oratori e organizzatori di tornei amatoriali e giovanili (memorial, tornei di fine stagione; calcio, rugby, pallavolo, padel e altri sport, a squadre o individuali).
 
 ## Cosa fa
 - Iscrizioni squadre con un link, sorteggio e composizione dei gironi
@@ -9,7 +9,8 @@
 - Tabelloni a eliminazione, gironi finali, piazzamenti, classifica finale
 - Avvisi e portale pubblico condivisibile (calendario, classifiche, tabellone)
 - Riscossione quote di iscrizione online (piano Club)
-- Direttori di campo: risultati inseriti a bordo campo da mobile
+- Risultati inseriti dal campo (arbitro o direttore di campo) da mobile, con un link dedicato
+- Logistica post-partita: docce e terzo tempo a turni con capienze (piano Club)
 
 ## Prezzi
 - Free: 0 euro - 1 evento attivo, funzioni base, tabellone pubblico
