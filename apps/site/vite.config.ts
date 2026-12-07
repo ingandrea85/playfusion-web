@@ -13,6 +13,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(__dirname, 'index.html'),
+        'tornei-giovanili': resolve(__dirname, 'tornei-giovanili/index.html'),
         'tornei-rugby': resolve(__dirname, 'tornei-rugby/index.html'),
       },
     },
