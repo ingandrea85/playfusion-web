@@ -1,9 +1,11 @@
 import { test, expect } from 'vitest';
 import { randomUUID } from 'node:crypto';
 
-// Acceptance E2E (S19 · O2 membership): an organizer invites members, accepts (demo), manages roles;
-// the >=1-OWNER invariant blocks demoting/removing the sole owner. Skip-gated on API_BASE_URL.
-// Uses a throwaway org id so it never collides with real tenant data.
+// Acceptance E2E (S19 · O2 membership). Since T3/T4 membership lives on Auth0 Organizations and the
+// whole surface is OWNER-only on an Auth0 JWT. The invite/role round-trip would create real users and
+// send real invitation emails on the shared Auth0 tenant, so it is covered by the o2 unit tests (membership.test.ts, auth0-membership.test.ts)
+// (Auth0MembershipDirectory with a stubbed Management API). Here we assert the surface is GUARDED:
+// no token and a magic-link organizer (the pre-T3 bridge) are both rejected. Skip-gated on API_BASE_URL.
 const API = process.env.API_BASE_URL;
 const run = test.skipIf(!API);
 
@@ -19,32 +21,17 @@ async function token(roles: string[]): Promise<string> {
   return (await j(await post('/o2/identities/magic-link', { contact: `${randomUUID()}@example.com`, roles }))).token as string;
 }
 
-run('test_e2e_membership_inviteAcceptRolesGuard', async () => {
-  const auth = { authorization: await token(['RegistrationManager']) };
+run('test_e2e_membership_isOwnerOnly', async () => {
+  const organizer = { authorization: await token(['RegistrationManager']) };
   const base = `/o2/organizations/${org}`;
-
-  // invite an OWNER and an ORGANIZER, accept both
-  const ownerInv = await j(await post(`${base}/invitations`, { name: 'Andrea', email: 'a@x.io', role: 'OWNER' }, auth));
-  const orgInv = await j(await post(`${base}/invitations`, { name: 'Marco', email: 'm@x.io', role: 'ORGANIZER' }, auth));
-  const owner = await j(await post(`/o2/invitations/${ownerInv.invitationId}/accept`, undefined, auth));
-  await post(`/o2/invitations/${orgInv.invitationId}/accept`, undefined, auth);
-
-  const members = await j(await get(`${base}/members`, auth));
-  expect(members).toHaveLength(2);
-  expect(members.filter((m: any) => m.role === 'OWNER')).toHaveLength(1);
-
-  // last-OWNER invariant: demoting / removing the sole owner is rejected
-  expect((await put(`/o2/members/${owner.memberId}/role`, { role: 'ORGANIZER' }, auth)).status).toBe(409);
-  expect((await del(`/o2/members/${owner.memberId}`, auth)).status).toBe(409);
-
-  // promoting the organizer to owner then demoting the first owner is allowed
-  const orgMember = members.find((m: any) => m.role === 'ORGANIZER');
-  expect((await put(`/o2/members/${orgMember.memberId}/role`, { role: 'OWNER' }, auth)).status).toBe(200);
-  expect((await put(`/o2/members/${owner.memberId}/role`, { role: 'DIRECTOR' }, auth)).status).toBe(200);
-
-  // revoke a fresh pending invitation
-  const toRevoke = await j(await post(`${base}/invitations`, { name: 'Giulia', email: 'g@x.io', role: 'DIRECTOR' }, auth));
-  expect((await del(`/o2/invitations/${toRevoke.invitationId}`, auth)).status).toBe(204);
-  const pending = (await j(await get(`${base}/invitations`, auth))).filter((i: any) => i.status === 'PENDING');
-  expect(pending.find((i: any) => i.invitationId === toRevoke.invitationId)).toBeUndefined();
+  const calls: Array<[string, () => Promise<Response>]> = [
+    ['list members', () => get(`${base}/members`, organizer)],
+    ['list invitations', () => get(`${base}/invitations`, organizer)],
+    ['invite', () => post(`${base}/invitations`, { name: 'Marco', email: 'm@x.io', role: 'ORGANIZER' }, organizer)],
+    ['change role', () => put(`${base}/members/m-1/role`, { role: 'OWNER' }, organizer)],
+    ['remove member', () => del(`${base}/members/m-1`, organizer)],
+    ['revoke invitation', () => del(`${base}/invitations/i-1`, organizer)],
+  ];
+  for (const [what, call] of calls) expect((await call()).status, what).toBe(401);
+  expect((await get(`${base}/members`)).status).toBe(401); // no token at all
 }, 120_000);

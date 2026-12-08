@@ -47,14 +47,18 @@ run('test_e2e_standings_recomputeAndReorder', async () => {
   expect(matches).toHaveLength(3);
 
   // Home wins every match → in a 3-team round-robin the points are exactly 6 / 3 / 0.
-  for (const m of matches) expect((await post(`/o7/events/${sportEventId}/matches/${m.id}/result`, { homeScore: 1, awayScore: 0 }, { authorization: org })).status).toBe(200);
+  // S26: only FINISHED matches count → record, then finish.
+  for (const m of matches) {
+    expect((await post(`/o7/events/${sportEventId}/matches/${m.id}/result`, { homeScore: 1, awayScore: 0 }, { authorization: org })).status).toBe(200);
+    expect((await post(`/o7/events/${sportEventId}/matches/${m.id}/finish`, undefined, { authorization: org })).status).toBe(200);
+  }
   let standings = await j(await get(`/o7/events/${sportEventId}/standings`));
   expect(standings).toHaveLength(1);
   expect(standings[0].rows).toHaveLength(3);
   expect(points(standings)).toEqual([6, 3, 0]);
   expect(standings[0].rows[0]).toMatchObject({ played: 2, won: 2, goalDiff: 2 });
 
-  // Correct the first match to a 1-1 draw → recompute: top points drops from 6 to 4.
+  // The organizer corrects a FINISHED match to a 1-1 draw → recompute: top points drops from 6 to 4.
   expect((await post(`/o7/events/${sportEventId}/matches/${matches[0].id}/result`, { homeScore: 1, awayScore: 1 }, { authorization: org })).status).toBe(200);
   standings = await j(await get(`/o7/events/${sportEventId}/standings`));
   expect(Math.max(...points(standings))).toBe(4);

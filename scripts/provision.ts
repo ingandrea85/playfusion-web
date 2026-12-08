@@ -12,7 +12,9 @@ import { EventBridgeClient, CreateEventBusCommand } from '@aws-sdk/client-eventb
 import { readFile } from 'node:fs/promises';
 // Single source of truth for physical names (ADR-012). Imported from the lib source
 // so `npm run provision` (tsx) stays self-sufficient without a prior build.
-import { resourceName, busName } from '../libs/platform-lib/src/naming.js';
+import { busName, PF_ENV } from '../libs/platform-lib/src/naming.js';
+// Single source of truth for the tables: the CDK DataStack (see lib/cdk-tables.ts).
+import { tableInputsFromDataStack } from './lib/cdk-tables.js';
 
 const endpoint = process.env.AWS_ENDPOINT_URL ?? 'http://localhost:4566';
 const ddb = new DynamoDBClient({ endpoint });
@@ -21,148 +23,14 @@ const eb = new EventBridgeClient({ endpoint });
 // Idempotent: swallow "already exists" style errors, rethrow anything else.
 const ignoreExists = (e: any) => {
   const marker = `${e?.name ?? ''} ${e?.message ?? ''}`;
-  if (!/exist/i.test(marker)) throw e;
+  if (!/exist|in use/i.test(marker)) throw e;
 };
 
 await eb.send(new CreateEventBusCommand({ Name: busName() })).catch(ignoreExists);
 
-await ddb.send(new CreateTableCommand({
-  TableName: resourceName('o5-registrations'), BillingMode: 'PAY_PER_REQUEST',
-  AttributeDefinitions: [
-    { AttributeName: 'registrationId', AttributeType: 'S' },
-    { AttributeName: 'pe', AttributeType: 'S' },
-    { AttributeName: 'sportEventId', AttributeType: 'S' },
-  ],
-  KeySchema: [{ AttributeName: 'registrationId', KeyType: 'HASH' }],
-  GlobalSecondaryIndexes: [
-    { IndexName: 'pe-index', KeySchema: [{ AttributeName: 'pe', KeyType: 'HASH' }], Projection: { ProjectionType: 'ALL' } },
-    { IndexName: 'event-index', KeySchema: [{ AttributeName: 'sportEventId', KeyType: 'HASH' }], Projection: { ProjectionType: 'ALL' } },
-  ],
-})).catch(ignoreExists);
-
-for (const [t, key] of [['o5-windows', 'sportEventId'], ['o5-participants', 'participantRef']] as const) {
-  await ddb.send(new CreateTableCommand({
-    TableName: resourceName(t), BillingMode: 'PAY_PER_REQUEST',
-    AttributeDefinitions: [{ AttributeName: key, AttributeType: 'S' }],
-    KeySchema: [{ AttributeName: key, KeyType: 'HASH' }],
-  })).catch(ignoreExists);
-}
-
-console.log('provision: O5 tables (o5-registrations, o5-windows, o5-participants) + bus ensured on', endpoint);
-
-// O3 events: + org-index GSI so S1.2 can list events per organization.
-await ddb.send(new CreateTableCommand({
-  TableName: resourceName('o3-events'), BillingMode: 'PAY_PER_REQUEST',
-  AttributeDefinitions: [{ AttributeName: 'sportEventId', AttributeType: 'S' }, { AttributeName: 'organizationId', AttributeType: 'S' }],
-  KeySchema: [{ AttributeName: 'sportEventId', KeyType: 'HASH' }],
-  GlobalSecondaryIndexes: [{ IndexName: 'org-index', KeySchema: [{ AttributeName: 'organizationId', KeyType: 'HASH' }], Projection: { ProjectionType: 'ALL' } }],
-})).catch(ignoreExists);
-
-await ddb.send(new CreateTableCommand({
-  TableName: resourceName('o4-participants'), BillingMode: 'PAY_PER_REQUEST',
-  AttributeDefinitions: [{ AttributeName: 'participantId', AttributeType: 'S' }],
-  KeySchema: [{ AttributeName: 'participantId', KeyType: 'HASH' }],
-})).catch(ignoreExists);
-
-console.log('provision: O3/O4 tables (o3-events, o4-participants) ensured on', endpoint);
-
-await ddb.send(new CreateTableCommand({
-  TableName: resourceName('o2-identities'), BillingMode: 'PAY_PER_REQUEST',
-  AttributeDefinitions: [{ AttributeName: 'subject', AttributeType: 'S' }],
-  KeySchema: [{ AttributeName: 'subject', KeyType: 'HASH' }],
-})).catch(ignoreExists);
-
-console.log('provision: O2 table (o2-identities) ensured on', endpoint);
-
-// O2 membership (S19): members + invitations, each with an org-index GSI.
-for (const [base, pk] of [['o2-members', 'memberId'], ['o2-invitations', 'invitationId']] as const) {
-  await ddb.send(new CreateTableCommand({
-    TableName: resourceName(base), BillingMode: 'PAY_PER_REQUEST',
-    AttributeDefinitions: [
-      { AttributeName: pk, AttributeType: 'S' },
-      { AttributeName: 'organizationId', AttributeType: 'S' },
-    ],
-    KeySchema: [{ AttributeName: pk, KeyType: 'HASH' }],
-    GlobalSecondaryIndexes: [
-      { IndexName: 'org-index', KeySchema: [{ AttributeName: 'organizationId', KeyType: 'HASH' }], Projection: { ProjectionType: 'ALL' } },
-    ],
-  })).catch(ignoreExists);
-}
-
-console.log('provision: O2 membership tables (o2-members, o2-invitations) ensured on', endpoint);
-
-// O12 fees: + event-index GSI so S4 can list fee status per event.
-await ddb.send(new CreateTableCommand({
-  TableName: resourceName('o12-fees'), BillingMode: 'PAY_PER_REQUEST',
-  AttributeDefinitions: [
-    { AttributeName: 'registrationId', AttributeType: 'S' },
-    { AttributeName: 'sportEventId', AttributeType: 'S' },
-  ],
-  KeySchema: [{ AttributeName: 'registrationId', KeyType: 'HASH' }],
-  GlobalSecondaryIndexes: [
-    { IndexName: 'event-index', KeySchema: [{ AttributeName: 'sportEventId', KeyType: 'HASH' }], Projection: { ProjectionType: 'ALL' } },
-  ],
-})).catch(ignoreExists);
-
-await ddb.send(new CreateTableCommand({
-  TableName: resourceName('o5-processed-events'), BillingMode: 'PAY_PER_REQUEST',
-  AttributeDefinitions: [{ AttributeName: 'eventId', AttributeType: 'S' }],
-  KeySchema: [{ AttributeName: 'eventId', KeyType: 'HASH' }],
-})).catch(ignoreExists);
-
-console.log('provision: O12/O5-consumer tables (o12-fees, o5-processed-events) ensured on', endpoint);
-
-// O7 scheduling (S7): schedule aggregate + fixtures, both keyed by sportEventId.
-for (const t of ['o7-schedules', 'o7-matches'] as const) {
-  await ddb.send(new CreateTableCommand({
-    TableName: resourceName(t), BillingMode: 'PAY_PER_REQUEST',
-    AttributeDefinitions: [{ AttributeName: 'sportEventId', AttributeType: 'S' }],
-    KeySchema: [{ AttributeName: 'sportEventId', KeyType: 'HASH' }],
-  })).catch(ignoreExists);
-}
-
-console.log('provision: O7 tables (o7-schedules, o7-matches) ensured on', endpoint);
-
-// SP1: global custom finals-format catalog.
-await ddb.send(new CreateTableCommand({
-  TableName: resourceName('o7-finals-formats'), BillingMode: 'PAY_PER_REQUEST',
-  AttributeDefinitions: [{ AttributeName: 'formatId', AttributeType: 'S' }],
-  KeySchema: [{ AttributeName: 'formatId', KeyType: 'HASH' }],
-})).catch(ignoreExists);
-console.log('provision: O7 table (o7-finals-formats) ensured on', endpoint);
-
-// O9 communications (S15): announcements keyed by announcementId + event-index GSI to list per event.
-await ddb.send(new CreateTableCommand({
-  TableName: resourceName('o9-announcements'), BillingMode: 'PAY_PER_REQUEST',
-  AttributeDefinitions: [
-    { AttributeName: 'announcementId', AttributeType: 'S' },
-    { AttributeName: 'sportEventId', AttributeType: 'S' },
-  ],
-  KeySchema: [{ AttributeName: 'announcementId', KeyType: 'HASH' }],
-  GlobalSecondaryIndexes: [
-    { IndexName: 'event-index', KeySchema: [{ AttributeName: 'sportEventId', KeyType: 'HASH' }], Projection: { ProjectionType: 'ALL' } },
-  ],
-})).catch(ignoreExists);
-
-console.log('provision: O9 table (o9-announcements) ensured on', endpoint);
-
-// O1 organization (S18): per-tenant brand, keyed by organizationId.
-await ddb.send(new CreateTableCommand({
-  TableName: resourceName('o1-organizations'), BillingMode: 'PAY_PER_REQUEST',
-  AttributeDefinitions: [{ AttributeName: 'organizationId', AttributeType: 'S' }],
-  KeySchema: [{ AttributeName: 'organizationId', KeyType: 'HASH' }],
-})).catch(ignoreExists);
-
-console.log('provision: O1 table (o1-organizations) ensured on', endpoint);
-
-// O11 subscriptions (S20): one subscription per org.
-await ddb.send(new CreateTableCommand({
-  TableName: resourceName('o11-subscriptions'), BillingMode: 'PAY_PER_REQUEST',
-  AttributeDefinitions: [{ AttributeName: 'organizationId', AttributeType: 'S' }],
-  KeySchema: [{ AttributeName: 'organizationId', KeyType: 'HASH' }],
-})).catch(ignoreExists);
-
-console.log('provision: O11 table (o11-subscriptions) ensured on', endpoint);
+const tables = tableInputsFromDataStack(PF_ENV);
+for (const t of tables) await ddb.send(new CreateTableCommand(t)).catch(ignoreExists);
+console.log(`provision: ${tables.length} tables (from CDK DataStack, env=${PF_ENV}) + bus ${busName()} ensured on`, endpoint);
 
 // NOTE on EventBridge rules (decision-4 pragmatic path): the plan calls for rules
 // routing `detail-type` (ParticipationFeePaid/ParticipantCreated/EventPublished → O5

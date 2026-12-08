@@ -37,13 +37,14 @@ run('test_e2e_decideWinner_advancesDrawnKnockout', async () => {
     await post(`/o5/registrations/${ap.registrationId}/confirm`, undefined, { authorization: org });
   }
 
-  // 4 groups of 2 → PLACEMENT tier 0 = 2 semifinals + 1 final (Vincente T1-SF1 vs Vincente T1-SF2).
+  // 4 groups of 2 → PLACEMENT tier 1 = 2 semifinals (T1SF1/T1SF2) + the final T1WF (Vincente T1SF1 vs
+  // Vincente T1SF2) and the 3º/4º finalina T1LF (full classification, stg-placement-full).
   let all: any[] = [];
   const deadline = Date.now() + 25_000;
   do {
     await j(await post(`/o7/events/${id}/schedule:generate`, { fields: ['Campo A'], periods: 2, periodMinutes: 20, breakMinutes: 10, dailyStart: '09:00', groupsCount: 4, legs: 'SINGLE', finalsType: 'PLACEMENT' }, { authorization: org }));
     all = await j(await get(`/o7/events/${id}/matches`));
-    if (all.some((m) => m.slot === 'T1-F1')) break;
+    if (all.some((m) => m.slot === 'T1WF')) break;
     await sleep(750);
   } while (Date.now() < deadline);
   const groups = all.filter((m) => (m.phase ?? 'GROUP') === 'GROUP');
@@ -51,16 +52,16 @@ run('test_e2e_decideWinner_advancesDrawnKnockout', async () => {
   for (const m of groups) await recordAndFinish(id, m.id, 1, 0, org); // decisive, no ties
 
   // Semifinals now have their seeds resolved. Draw SF1, then verify the final stays blocked.
-  const sf1 = (await j(await get(`/o7/events/${id}/matches`))).find((m: any) => m.slot === 'T1-SF1');
+  const sf1 = (await j(await get(`/o7/events/${id}/matches`))).find((m: any) => m.slot === 'T1SF1');
   expect(sf1.homeResolved && sf1.awayResolved).toBeTruthy();
   await recordAndFinish(id, sf1.id, 1, 1, org); // drawn semifinal
 
-  let fin = (await j(await get(`/o7/events/${id}/matches`))).find((m: any) => m.slot === 'T1-F1');
-  expect(fin.home).toBe('Vincente T1-SF1');
+  let fin = (await j(await get(`/o7/events/${id}/matches`))).find((m: any) => m.slot === 'T1WF');
+  expect(fin.home).toBe('Vincente T1SF1');
   expect(fin.homeResolved ?? null).toBeNull(); // drawn semi, no decree → still a placeholder
 
-  // Decree the home side of SF1 → the final's "Vincente T1-SF1" resolves to that team.
+  // Decree the home side of SF1 → the final's "Vincente T1SF1" resolves to that team.
   expect((await post(`/o7/events/${id}/matches/${sf1.id}/decide-winner`, { winner: 'HOME' }, { authorization: org })).status).toBe(200);
-  fin = (await j(await get(`/o7/events/${id}/matches`))).find((m: any) => m.slot === 'T1-F1');
+  fin = (await j(await get(`/o7/events/${id}/matches`))).find((m: any) => m.slot === 'T1WF');
   expect(fin.homeResolved).toBe(sf1.homeResolved); // advanced the decreed team
 }, 120_000);

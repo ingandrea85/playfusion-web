@@ -42,7 +42,8 @@ Where each concept lives, with links straight into the tree:
 | Experience SPAs (S6+) | [`apps/`](../apps/) | `sample-web` PS-B harness today; E1/E3/E4 from S6 |
 | AWS CDK (S0.6+) | [`infra/`](../infra/) | placeholder today |
 | PB-1 orchestration | [`workflow/`](../workflow/) | Step Functions ASL + local-orchestrator fallback |
-| Local provisioning | [`scripts/provision.ts`](../scripts/provision.ts) | tables + event bus on LocalStack |
+| Local provisioning | [`scripts/provision.ts`](../scripts/provision.ts) | tables (replayed from the CDK DataStack) + event bus on LocalStack |
+| Local dev environment | [`scripts/dev.ts`](../scripts/dev.ts), [runbook](runbooks/local-dev.md) | `npm run dev`: all BCs on :3000 + E1/E3/E4 + event pump, real Auth0 |
 | Cross-BC / acceptance tests | [`test/`](../test/) | integration + pilot acceptance |
 | UI reference | [`mockups/`](../mockups/) | `npm run mockups` → :5173 |
 
