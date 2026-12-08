@@ -13,4 +13,13 @@ export class DynamoDbWindowRepository implements WindowRepository {
   async save(w: RegistrationWindow) {
     await this.db.send(new PutCommand({ TableName: this.table, Item: w }));
   }
+  async createIfAbsent(w: RegistrationWindow) {
+    try {
+      await this.db.send(new PutCommand({ TableName: this.table, Item: w, ConditionExpression: 'attribute_not_exists(sportEventId)' }));
+      return true;
+    } catch (e) {
+      if ((e as { name?: string }).name === 'ConditionalCheckFailedException') return false;
+      throw e;
+    }
+  }
 }

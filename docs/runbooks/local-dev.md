@@ -65,7 +65,7 @@ evento PB-2 con 2 categorie × 8 squadre, 2 gironi e calendario generato.
 |---|---|
 | Codice BC, validazioni, auth middleware | identico (stesse app Hono) |
 | Tabelle DynamoDB | identiche: `provision.ts` sintetizza il `DataStack` CDK e ne replica le tabelle |
-| Eventi di dominio | EventBridge reale (LocalStack) → SQS → consumer; latenza ~1 s invece di ms |
+| Eventi di dominio | EventBridge reale (LocalStack) → SQS → consumer; latenza ~1 s invece di ms (utile: fa emergere le race, vedi la fix `onEventPublished` di o5) |
 | Auth0 | tenant reale; config letta da `infra/cdk/env/stg.json` |
 | Membership (inviti, ruoli — o2) | `503` finché non metti il secret M2M (vedi sotto) |
 | Stripe (o11) | stub: piano Club attivo, niente webhook |
@@ -93,16 +93,9 @@ La suite e2e (scritta per stg) gira anche in locale, senza toccare stg:
 npm run dev:test:e2e
 ```
 
-Stato al 2026-12-08: 15/23 file verdi. I rossi sono test non aggiornati rispetto al codice (s10;
-s25/s26 usano ancora il token direttore per `field` invece che per `category`; s18/s19 richiedono
-un JWT Auth0 owner / la membership Auth0) più quelli toccati dalla race `EventPublished` descritta
-sotto.
-
-**Race nota (preesistente, anche su stg):** `onEventPublished` in o5 fa *get-then-put* della
-finestra iscrizioni senza condizione. Se l'organizzatore apre la finestra prima che il consumer
-finisca, il consumer la sovrascrive come `Closed`. In locale il consumer arriva ~1 s dopo, quindi i
-test che aprono la finestra subito dopo aver creato l'evento falliscono con `WINDOW_CLOSED`. Dalla
-UI non succede in pratica (tra creazione e apertura passano secondi).
+Stato al 2026-12-08: 23/23 file verdi (1 skippato). Le parti owner-only su Auth0 (brand o1,
+membership o2) sono verificate solo come *protezione* (401 senza JWT owner): il giro completo
+creerebbe utenti/inviti veri sul tenant condiviso, ed è coperto dai test unitari dei due BC.
 
 ## Troubleshooting
 

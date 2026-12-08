@@ -1,8 +1,9 @@
 import { test, expect } from 'vitest';
 import { randomUUID } from 'node:crypto';
 
-// S25.4 — acceptance E2E for field directors against a REAL deployed env (stg). A director
-// token (per field) can record results only for its field, only for its event.
+// S25.4 — acceptance E2E for field directors against a REAL deployed env (stg). Since the director
+// rework the token is per CATEGORY (not per field): it records results for its category across
+// every field, never for another category, never for another event.
 const API = process.env.API_BASE_URL;
 const run = test.skipIf(!API);
 const j = (r: Response) => r.json() as Promise<any>;
@@ -21,12 +22,15 @@ async function token(roles: string[], purpose?: string): Promise<string> {
   return (await j(await post('/o2/identities/magic-link', { contact: `${randomUUID()}@example.com`, roles, purpose }))).token as string;
 }
 async function makeEventWithMatches(org: string): Promise<{ id: string; matches: any[] }> {
-  const id = (await j(await post('/o3/events', { sport: 'Calcio', categorie: ['U10'], dates: { from: '2026-09-01', to: '2026-09-04' } }, { authorization: org }))).sportEventId as string;
-  await post(`/o5/events/${id}/registration-window:open`, { capacities: { U10: 8 } }, { authorization: org });
-  for (let i = 0; i < 4; i++) {
-    const coach = await token(['coach'], 'coach-enrollment');
-    const applied = await j(await postUntil('/o5/registrations', { participantRef: `T${i}-${randomUUID().slice(0, 5)}`, sportEventId: id, categoria: 'U10' }, 201, { authorization: `Bearer ${coach}` }));
-    await post(`/o5/registrations/${applied.registrationId}/confirm`, undefined, { authorization: org });
+  // Two categories × 3 teams → 3 group matches each, over two fields.
+  const id = (await j(await post('/o3/events', { sport: 'Calcio', categorie: ['U10', 'U12'], dates: { from: '2026-09-01', to: '2026-09-04' } }, { authorization: org }))).sportEventId as string;
+  await post(`/o5/events/${id}/registration-window:open`, { capacities: { U10: 8, U12: 8 } }, { authorization: org });
+  for (const categoria of ['U10', 'U12']) {
+    for (let i = 0; i < 3; i++) {
+      const coach = await token(['coach'], 'coach-enrollment');
+      const applied = await j(await postUntil('/o5/registrations', { participantRef: `${categoria}-T${i}-${randomUUID().slice(0, 5)}`, sportEventId: id, categoria }, 201, { authorization: `Bearer ${coach}` }));
+      await post(`/o5/registrations/${applied.registrationId}/confirm`, undefined, { authorization: org });
+    }
   }
   let matches: any[] = [];
   const deadline = Date.now() + 25_000;
@@ -39,25 +43,25 @@ async function makeEventWithMatches(org: string): Promise<{ id: string; matches:
   return { id, matches };
 }
 
-run('test_e2e_fieldDirector_recordsOwnFieldOnly', async () => {
+run('test_e2e_categoryDirector_recordsOwnCategoryOnly', async () => {
   const org = await token(['RegistrationManager']);
   const { id, matches } = await makeEventWithMatches(org);
   expect(matches.length).toBe(6);
-  const fields = [...new Set(matches.map((m: any) => m.field))];
-  expect(fields.length).toBeGreaterThanOrEqual(2); // matches span both fields
 
-  const field1 = matches[0].field as string;
-  const dirTok = (await j(await post(`/o7/events/${id}/director-token`, { field: field1 }, { authorization: org }))).token as string;
-  const mine = matches.find((m: any) => m.field === field1)!;
-  const other = matches.find((m: any) => m.field !== field1)!;
+  const dirTok = (await j(await post(`/o7/events/${id}/director-token`, { category: 'U10' }, { authorization: org }))).token as string;
+  const mine = matches.filter((m: any) => m.categoryId === 'U10');
+  const other = matches.find((m: any) => m.categoryId === 'U12')!;
+  expect(mine.length).toBe(3);
 
-  // Director records a result on its own field → 200.
-  expect((await post(`/o7/events/${id}/matches/${mine.id}/result`, { homeScore: 3, awayScore: 1 }, { authorization: `Bearer ${dirTok}` })).status).toBe(200);
-  // ...but not on another field → 403.
+  // Director records results on EVERY match of its category, whatever the field → 200.
+  for (const m of mine) {
+    expect((await post(`/o7/events/${id}/matches/${m.id}/result`, { homeScore: 3, awayScore: 1 }, { authorization: `Bearer ${dirTok}` })).status).toBe(200);
+  }
+  // ...but not on another category → 403.
   expect((await post(`/o7/events/${id}/matches/${other.id}/result`, { homeScore: 1, awayScore: 0 }, { authorization: `Bearer ${dirTok}` })).status).toBe(403);
 
   // A director token for a DIFFERENT event can't touch this event → 403.
   const other2 = await makeEventWithMatches(org);
-  const foreignTok = (await j(await post(`/o7/events/${other2.id}/director-token`, { field: 'Campo A' }, { authorization: org }))).token as string;
-  expect((await post(`/o7/events/${id}/matches/${mine.id}/result`, { homeScore: 0, awayScore: 0 }, { authorization: `Bearer ${foreignTok}` })).status).toBe(403);
+  const foreignTok = (await j(await post(`/o7/events/${other2.id}/director-token`, { category: 'U10' }, { authorization: org }))).token as string;
+  expect((await post(`/o7/events/${id}/matches/${mine[0].id}/result`, { homeScore: 0, awayScore: 0 }, { authorization: `Bearer ${foreignTok}` })).status).toBe(403);
 }, 180_000);

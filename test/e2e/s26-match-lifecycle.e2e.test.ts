@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 
 // S26.6 — acceptance E2E for the match lifecycle against a REAL deployed env (stg).
 // Verifies: only FINISHED counts in standings (LIVE does not); cancel excludes a match;
-// a field director may start/record/finish their field but may NOT correct a FINISHED match
+// a category director may start/record/finish their category but may NOT correct a FINISHED match
 // nor cancel (organizer-only).
 const API = process.env.API_BASE_URL;
 const run = test.skipIf(!API);
@@ -66,13 +66,13 @@ run('test_e2e_onlyFinishedCounts_and_cancelExcludes', async () => {
   expect(g.rows.every((row: any) => row.played === 0)).toBe(true);
 }, 180_000);
 
-run('test_e2e_director_startFinishOwnField_butNoCorrectFinished_noCancel', async () => {
+run('test_e2e_director_startFinishOwnCategory_butNoCorrectFinished_noCancel', async () => {
   const org = await token(['RegistrationManager']);
   const { id, matches } = await makeEventWithMatches(org);
-  const field1 = matches[0].field as string;
-  const dirTok = (await j(await post(`/o7/events/${id}/director-token`, { field: field1 }, { authorization: org }))).token as string;
+  // Director tokens are per CATEGORY (director rework), not per field.
+  const mine = matches[0];
+  const dirTok = (await j(await post(`/o7/events/${id}/director-token`, { category: mine.categoryId }, { authorization: org }))).token as string;
   const dir = { authorization: `Bearer ${dirTok}` };
-  const mine = matches.find((m: any) => m.field === field1)!;
 
   expect((await post(`/o7/events/${id}/matches/${mine.id}/start`, undefined, dir)).status).toBe(200);
   expect((await post(`/o7/events/${id}/matches/${mine.id}/result`, { homeScore: 2, awayScore: 1 }, dir)).status).toBe(200);

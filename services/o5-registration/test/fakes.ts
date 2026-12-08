@@ -20,6 +20,11 @@ export class InMemoryWindowRepository implements WindowRepository {
   private byEvent = new Map<string, RegistrationWindow>();
   async get(e: string) { return this.byEvent.get(e); }
   async save(w: RegistrationWindow) { this.byEvent.set(w.sportEventId, w); }
+  async createIfAbsent(w: RegistrationWindow) {
+    if (this.byEvent.has(w.sportEventId)) return false;
+    this.byEvent.set(w.sportEventId, w);
+    return true;
+  }
 }
 export class InMemoryParticipantDirectory implements ParticipantDirectory {
   private set = new Set<string>();

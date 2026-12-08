@@ -51,7 +51,8 @@ run('test_e2e_reschedule_movesMatchAndBlocksConflict', async () => {
   expect(matches.length).toBe(3);
 
   const m1 = matches[0];
-  const m2 = matches.find((m: any) => m.field !== m1.field || m.time !== m1.time);
+  // Slots are (day, time, field): the placer also spreads fixtures across the event's days.
+  const m2 = matches.find((m: any) => m.day !== m1.day || m.field !== m1.field || m.time !== m1.time);
   expect(m2).toBeTruthy();
 
   // Reschedule m1 to a clearly free slot → reflected in GET matches.
