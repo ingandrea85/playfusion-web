@@ -9,3 +9,5 @@ tmp/
 *.tsbuildinfo
 storybook-static/
 cdk.out/
+# local dev secrets (npm run dev) — e.g. AUTH0_MGMT_CLIENT_SECRET
+.env.dev.local

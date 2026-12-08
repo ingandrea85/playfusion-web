@@ -15,6 +15,17 @@ PlayFusion 2.0 monorepo (ADR-011). Nx on top of npm package-manager workspaces.
 `infra/` still holds a single `_placeholder` package so the workspace resolves and
 `build`/`test`/`lint` run end-to-end; placeholders are deleted as real content lands.
 
+## Local dev environment
+
+```bash
+npm run dev            # LocalStack + all BCs on :3000 + E1 :5173/e1/ · E3 :5174/e3/ · E4 :5175/e4/
+npm run dev:seed       # demo sports + a demo tournament (-- --org <org_id> for your Auth0 org)
+npm run dev:test:e2e   # the e2e suite against the local API
+```
+
+Real Auth0 login (dev tenant), local data. One-time Auth0 setup, parity notes and
+troubleshooting: [docs/runbooks/local-dev.md](docs/runbooks/local-dev.md).
+
 ## Commands
 
 ```bash
@@ -36,7 +47,8 @@ npm run build-storybook  # build the static Storybook
   allowed URLs — see [docs/runbooks/auth0-spa-e1.md](docs/runbooks/auth0-spa-e1.md)).
 - E3 (public): `npm run serve -w @playfusion/e3-web` — open `#/events/<id>`; coaches
   arrive via `?token=<magic-link>`.
-- Both need a backend: set `VITE_API_BASE_URL` to the deployed API or a local stack.
+- Both need a backend: set `VITE_API_BASE_URL` to the deployed API, or just use `npm run dev`
+  (wires everything to the local stack).
 - S4 (E1 Bundle Enrollment): the full organizer flow — dashboard → create event → open a
   registration window with a per-category cap → copy the shareable link → confirm/reject
   from the Iscrizioni inbox → Partecipanti tab with fee status → mark a fee paid — is now

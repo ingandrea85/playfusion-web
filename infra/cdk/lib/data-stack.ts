@@ -11,8 +11,8 @@ export interface DataStackProps extends StackProps {
 
 /**
  * S0.6 — per-Bounded-Context DynamoDB tables + the shared EventBridge bus.
- * Mirrors scripts/provision.ts (the LocalStack provisioner) so local and deployed
- * topologies match. EventBridge rules/targets are wired in the ApiStack (S0.7),
+ * Also the source of truth for LocalStack: scripts/provision.ts synthesizes this stack and
+ * replays its tables (scripts/lib/cdk-tables.ts), so local and deployed topologies match. EventBridge rules/targets are wired in the ApiStack (S0.7),
  * where the Lambda targets exist.
  */
 export class DataStack extends Stack {

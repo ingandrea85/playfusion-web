@@ -270,8 +270,20 @@ npm run stack:down
 ```
 
 `scripts/provision.ts` is **idempotent** (it swallows "already exists" errors)
-and creates the DynamoDB tables per BC plus the EventBridge bus, all named via
-`resourceName`/`busName`. A devcontainer (`.devcontainer/`, Node 20) composes
+and creates the DynamoDB tables plus the EventBridge bus, all named via
+`resourceName`/`busName`. The table list is **not** hand-written: it synthesizes the CDK
+`DataStack` in-memory and replays its tables (keys, sort keys, GSIs —
+`scripts/lib/cdk-tables.ts`, guarded by `test/provision-tables.test.ts`), so LocalStack
+cannot drift from stg/pr.
+
+**Full local dev environment** (`npm run dev`, runbook `docs/runbooks/local-dev.md`):
+`scripts/dev-api.ts` mounts every BC's Hono app behind one Node server on `:3000` with the
+same `/<bc>/…` prefixes API Gateway uses (prefix stripped like `{proxy+}`), so the
+front-ends, o7's HTTP sources (`PF_API_BASE_URL`) and the e2e suite run unchanged. Domain
+events flow bus → rule → SQS → the same consumer entrypoints the EventBridge-targeted
+Lambdas use (o5, o12, o11). Auth0 config comes from `infra/cdk/env/stg.json` (real dev
+tenant); Stripe is stubbed through o11's `Deps` seam (every org gets an active Club plan).
+Dev tables use `PF_ENV=dev`, apart from the integration tests' `local` ones. A devcontainer (`.devcontainer/`, Node 20) composes
 LocalStack onto the same network for a batteries-included dev environment.
 
 ## 7b. Cloud infrastructure (AWS CDK)
@@ -293,7 +305,7 @@ Stacks:
 
 | Stack | Slice | Contents |
 |-------|-------|----------|
-| `DataStack` | S0.6 | The per-BC DynamoDB tables and the EventBridge bus `playfusion2-bus-<env>` — mirrors `scripts/provision.ts`. Read GSIs (S1): `o5-registrations` `pe-index` + `event-index`, `o3-events` `org-index`. |
+| `DataStack` | S0.6 | The per-BC DynamoDB tables and the EventBridge bus `playfusion2-bus-<env>` — also the source `scripts/provision.ts` replays on LocalStack. Read GSIs (S1): `o5-registrations` `pe-index` + `event-index`, `o3-events` `org-index`. |
 | `ApiStack` | S0.7 | One esbuild-bundled `NodejsFunction` per BC (o2/o3/o4/o5/o12) fronted by an API Gateway REST API (`/<bc>/{proxy+}` → the BC's Hono app), plus the o5/o12 event consumers wired as EventBridge rule targets, each with least-privilege grants on its own tables + the bus. The S0.4 lint rule guarantees a bundle never pulls another BC's code. |
 | `WorkflowStack` | S0.8 | The PB-1 "Bundle Enrollment" Setup ASL (`workflow/pb-1-setup.asl.json`) deployed as a real Step Functions state machine + its two task-token Activities — the runtime ADR-010 could previously only simulate. Automatic tasks invoke the S0.7 API via `apigateway:invoke` (endpoint from execution input). `test/integration/pb-1-statemachine.it.test.ts` creates the state machine on the engine and asserts an execution walks the Setup graph to a terminal state; the happy-path functional walk of steps 1–6 stays covered by the L2 orchestrator test (§9). |
 | `HostingStack` | S0.9 | S3 bucket + CloudFront static hosting with path-based behaviours per Experience (`e1/*` organizer, `e3/*` public; default → E3) off one origin (R7). A placeholder index per app is deployed inline so a real deploy serves a page per path. |
